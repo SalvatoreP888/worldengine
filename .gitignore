@@ -1,0 +1,23 @@
+# Installed dependencies and build output
+node_modules/
+dist/
+coverage/
+.cache/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Personal exported worlds; examples/ remains versioned
+saves/
+user-worlds/
+project/*.planet.json
+
+# Editor, OS, and log files
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+.idea/
+.vscode/

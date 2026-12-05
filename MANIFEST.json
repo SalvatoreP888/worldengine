@@ -1,0 +1,266 @@
+{
+  "formatVersion": 1,
+  "project": "Living Planet",
+  "gameBaselineVersion": "0.1.0",
+  "handoffEdition": 1,
+  "preparedDate": "2026-12-05",
+  "hashAlgorithm": "sha256",
+  "scope": "All listed package files; MANIFEST.json excludes itself. Installed dependencies and Git metadata are excluded.",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "bytes": 3012,
+      "sha256": "09e9a861eefb778e7dc8b52d693c8bf5754b1e349ce6e59fd247fd39b229166e"
+    },
+    {
+      "path": "docs/01-PRODUCT-VISION-AND-SCOPE.md",
+      "bytes": 6622,
+      "sha256": "7005186fdb2e929b789405a15086ad55a952a51fb3d574f9df66e195a313ceed"
+    },
+    {
+      "path": "docs/02-SETUP-AND-OPERATIONS.md",
+      "bytes": 8527,
+      "sha256": "9d02f5fdd9668ee4ada8933959ddf00bd68f63f93a14f0ccb4f712314b4c8232"
+    },
+    {
+      "path": "docs/03-ARCHITECTURE.md",
+      "bytes": 13102,
+      "sha256": "c7c13737c8bfa42e689214646b35f4c45b160f1af430fc7fdf8e8a87f79fa3cf"
+    },
+    {
+      "path": "docs/04-WORLD-GENERATION.md",
+      "bytes": 13347,
+      "sha256": "3f7c1fb358af349a44010c4e6d8192e1d9fce1f0dc1b05ceb333001df7fdbc76"
+    },
+    {
+      "path": "docs/05-RENDERING-AND-CAMERAS.md",
+      "bytes": 19094,
+      "sha256": "99c1b58f0ff1a6dfb86c379af970871a474db7acc1a6501e4a45428594f45f8e"
+    },
+    {
+      "path": "docs/06-SAVES-AND-FILE-FORMATS.md",
+      "bytes": 14033,
+      "sha256": "a58b836f7ecd10ba5fd6cbd27749ce68832440ccd37295258babe238e1cd7fa3"
+    },
+    {
+      "path": "docs/07-CONTROLS-AND-USER-FLOWS.md",
+      "bytes": 8015,
+      "sha256": "b4cd9e97aa2cd7117af896480dd9a291f153dc0ad79a9a914adc354a0550c61f"
+    },
+    {
+      "path": "docs/08-PROVENANCE-AND-PACKAGE-CONTENTS.md",
+      "bytes": 5410,
+      "sha256": "f3797d7b8cedbe76495802a42a72953d5db91061da5856a3929fd3d98411e5de"
+    },
+    {
+      "path": "docs/09-KNOWN-ISSUES.md",
+      "bytes": 21025,
+      "sha256": "f04a621197ed608d812029ed61e87e8d6e7b893a6c1aee0d401ade9029471d04"
+    },
+    {
+      "path": "docs/10-TESTING-AND-ACCEPTANCE.md",
+      "bytes": 16880,
+      "sha256": "1720aa137ad447509323da93458bc81f6cec44b95d933cf0417b76677f68b567"
+    },
+    {
+      "path": "docs/11-DEVELOPMENT-ROADMAP.md",
+      "bytes": 6864,
+      "sha256": "b3b3046b824dcf4ef23950f2ef766581a195fb6b9e4b43cfc0a8e3ad6656a8d5"
+    },
+    {
+      "path": "docs/12-EXTENSION-CONTRACTS.md",
+      "bytes": 6425,
+      "sha256": "c9236e68b5aaba9b1ac98055631d6c216e204bc6d8c0fedcca6206b71f8b5330"
+    },
+    {
+      "path": "examples/blank-ocean.planet.json",
+      "bytes": 142,
+      "sha256": "ca300480044c88b3956b0acb5ab24a1765b281381fd4f16d3c7af1026b027be0"
+    },
+    {
+      "path": "examples/generated-world.planet.json",
+      "bytes": 142,
+      "sha256": "3ccb1e0195774fd5cfd0b225121cb84443004776514285515e14114722ee6c1e"
+    },
+    {
+      "path": "examples/painted-island.planet.json",
+      "bytes": 1012,
+      "sha256": "dfac43f3323cad0b5fda89a35dc1a4c38de1f039908753b2cdf57eef458653f4"
+    },
+    {
+      "path": "examples/README.md",
+      "bytes": 1341,
+      "sha256": "f5c4fda0077c8352329ccaa7dd206e42619747ccd0c15ea5ae7b3907ab1d2db5"
+    },
+    {
+      "path": "Living-Planet-Handoff-Guide.md",
+      "bytes": 163239,
+      "sha256": "2fff82bd8dabdb4e19d56188e27071af8ca82580dcdf7ae62f42e4b450a99179"
+    },
+    {
+      "path": "NEXT_AGENT_PROMPT.md",
+      "bytes": 3890,
+      "sha256": "32eb3e29b16211cae95fa7519051e2b0fb3144b716f96d50bf683d6d1d4f8a0a"
+    },
+    {
+      "path": "originals/extra-index-a/index.html",
+      "bytes": 4827,
+      "sha256": "56065eeebd54ec67354465f7286a46bed95877c44bb7e05188baa2b02cb56a85"
+    },
+    {
+      "path": "originals/extra-index-b/index.html",
+      "bytes": 4527,
+      "sha256": "f88d477d3d138deac81b3029cf355eb4878626ff0a772d5fda5fba749b77905e"
+    },
+    {
+      "path": "originals/extra-readme/README.md",
+      "bytes": 5033,
+      "sha256": "dc03d95d5c502cf2b772d15567cd2ee73d56749a1302790f411aa69190eba10d"
+    },
+    {
+      "path": "originals/Living_Planet_Source_v0.1.zip",
+      "bytes": 20636,
+      "sha256": "6eed3ae59fc7e45e60bfa4da44d2211408f976a9ba3f36c1b53db53ff2087def"
+    },
+    {
+      "path": "project/index.html",
+      "bytes": 4827,
+      "sha256": "56065eeebd54ec67354465f7286a46bed95877c44bb7e05188baa2b02cb56a85"
+    },
+    {
+      "path": "project/package.json",
+      "bytes": 211,
+      "sha256": "62b67e85891b30f9f60e8a21974fae44012488b8094bd52fc66f9e0d7f2ddb47"
+    },
+    {
+      "path": "project/README.md",
+      "bytes": 5033,
+      "sha256": "dc03d95d5c502cf2b772d15567cd2ee73d56749a1302790f411aa69190eba10d"
+    },
+    {
+      "path": "project/server.mjs",
+      "bytes": 905,
+      "sha256": "815fcd796a9b6d068f34c49a219d0111928f751283217c5cacb410fc32d71c1c"
+    },
+    {
+      "path": "project/src/game.mjs",
+      "bytes": 24405,
+      "sha256": "9d4920db9b613deae3a7186277e7cbef012f5735c63ab44cb6b21d157b91dc04"
+    },
+    {
+      "path": "project/src/style.css",
+      "bytes": 5813,
+      "sha256": "7e663a3f97c109e72c9cc69b2c783ed2a5d4d1b7e8dc9e4b98605dca19187e4e"
+    },
+    {
+      "path": "project/src/world.mjs",
+      "bytes": 5913,
+      "sha256": "1b2e84eb93a5736d80f5ca10efd413facb7570336671af914af8730dfb546eaa"
+    },
+    {
+      "path": "project/tests/world.test.mjs",
+      "bytes": 3377,
+      "sha256": "4154d3950cec2725b7e891fb642c6e0f58fe20baea4d2b75dafd3c780f84f5ca"
+    },
+    {
+      "path": "prototype/Living_Planet_Offline.html",
+      "bytes": 1457762,
+      "sha256": "d9ea2b7678811db2929b19adcf811078ea092b60c8d95a3fe9c17085b3d00dd0"
+    },
+    {
+      "path": "prototype/Living_Planet_v0.1.html",
+      "bytes": 40706,
+      "sha256": "2f0345eb6531f85b679a73bdf93eecd6c176f30a593842adf41fed2bf7536c89"
+    },
+    {
+      "path": "references/Original-Planet-Visual.png",
+      "bytes": 1350497,
+      "sha256": "b236513056dd551036f77fb938c7aaab10ad0d957d783a55bb35ec16acff676f"
+    },
+    {
+      "path": "references/Original-Planning-Document.md",
+      "bytes": 32774,
+      "sha256": "593679740dde8595927ffff06536247575576518a933d016f9e6a5c6ce1d92b9"
+    },
+    {
+      "path": "schemas/planet-v1.schema.json",
+      "bytes": 2196,
+      "sha256": "5d4c9c184c0188907af392503ff8a0205825107a2ea11449775eb9a410f5c995"
+    },
+    {
+      "path": "START_HERE.md",
+      "bytes": 5024,
+      "sha256": "fc0d0bb6016d57e0c0bfb743b0091165d40d6f9a09cbb13dc733348b74ad401f"
+    },
+    {
+      "path": "THIRD-PARTY-NOTICES.md",
+      "bytes": 1964,
+      "sha256": "4c56790ef77fd87cea11c1f1662fd041df11f1104da1180d9e40e10e6502cbf8"
+    },
+    {
+      "path": "tools/build-standalone.mjs",
+      "bytes": 4919,
+      "sha256": "63856a49e45475837d7173e353c6067d060363efca12a4749ba0520d0bf76d43"
+    },
+    {
+      "path": "tools/check-examples.mjs",
+      "bytes": 1570,
+      "sha256": "bf7fad3400d0cac089bae05f9edab68b3af0ae386ab9bb17ed11891861c386dc"
+    },
+    {
+      "path": "tools/refresh-manifest.mjs",
+      "bytes": 1591,
+      "sha256": "5aa54a769ae826d12efd28c0e96c6709f6444d39ccf04e7ea2c7189017d990f0"
+    },
+    {
+      "path": "tools/verify-handoff.mjs",
+      "bytes": 1190,
+      "sha256": "448517f06ebe8bc68f7added7661cfe1c69fc6c74cb96cd3b9a128c24f375f16"
+    },
+    {
+      "path": "vendor/DEPENDENCY-METADATA.json",
+      "bytes": 574,
+      "sha256": "af0f50d06806187dac8f0ecb7c776707e14dfb3063f1993ea3cdc46fa66ddb42"
+    },
+    {
+      "path": "vendor/three-0.160.1.tgz",
+      "bytes": 9406353,
+      "sha256": "d462f9bb4a53d0a75f5ebba49ec1c69847f166cd1bd6cbfdd98ce0b5b7988609"
+    },
+    {
+      "path": "vendor/THREE-LICENSE.txt",
+      "bytes": 1081,
+      "sha256": "852e0e8699169bf9f6fdc6bda3e682d078dcbc738b5d33e74df594721bff271d"
+    },
+    {
+      "path": "verification/EXISTING-TESTS.txt",
+      "bytes": 1073,
+      "sha256": "80c81b99931e34aab51d7165c472b9875c4e9098fb3aadd6ce79b08b6a014406"
+    },
+    {
+      "path": "verification/ORIGINAL-SOURCE-COMPARISON.json",
+      "bytes": 1712,
+      "sha256": "42fc25806a8c9e4e25ce52289bf020d85522cc9a01bb79ef7588a4a3c3557aa2"
+    },
+    {
+      "path": "verification/PACKAGE-CHECKS.json",
+      "bytes": 693,
+      "sha256": "a74db9b5ad363e4a9c13ab6ec4a3ae7ddcbb387fead3cbf5f7e389da538d8ffb"
+    },
+    {
+      "path": "verification/STANDALONE-BUILD-CHECKS.json",
+      "bytes": 402,
+      "sha256": "d06df55031e166c3e757609a4412edf0732dc31c2a512c7b937e3cb7bb0a209a"
+    },
+    {
+      "path": "verification/VERIFICATION-REPORT.md",
+      "bytes": 4570,
+      "sha256": "ed91659ed354bae274fd7dbf1bec854cd29077ddee51c925c1586b3972220bb5"
+    },
+    {
+      "path": "VERSION-NOTES.md",
+      "bytes": 1277,
+      "sha256": "1465ca7f8d9a37f03efb6e980376800cb14d509deba6fb64583bb31ea633f6ff"
+    }
+  ]
+}

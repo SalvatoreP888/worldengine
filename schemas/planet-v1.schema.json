@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Living Planet v1 accepted save input",
+  "description": "Structural approximation of project/src/world.mjs validateWorld. Run that validator as well: this schema cannot enforce the Euclidean direction-length check or perform name normalization. Additional properties are accepted and discarded by the runtime. The browser import handler separately limits file size to 1,500,000 bytes.",
+  "type": "object",
+  "required": ["version", "radius", "seed", "generated", "sea", "strokes"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {"const": 1},
+    "radius": {"const": 100000, "description": "Fixed base radius in meters."},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "generated": {"type": "boolean"},
+    "sea": {"type": "number", "minimum": -2000, "maximum": 2000},
+    "name": {
+      "description": "Optional. If a string, the importer uses name.slice(0,80) in JavaScript UTF-16 code units without trimming. Any non-string JSON value or absence becomes Untitled world. The permissive schema deliberately mirrors acceptance rather than canonical output."
+    },
+    "strokes": {
+      "type": "array",
+      "maxItems": 1600,
+      "description": "Ordered brush dabs. One UI drag may contain many dabs.",
+      "items": {"$ref": "#/$defs/dab"}
+    }
+  },
+  "$defs": {
+    "dab": {
+      "type": "object",
+      "required": ["tool", "d", "r", "s"],
+      "additionalProperties": true,
+      "properties": {
+        "tool": {"enum": ["land", "ocean", "raise", "lower", "forest", "grass", "desert", "snow"]},
+        "d": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "number"},
+          "description": "Planet-centered direction. Runtime additionally requires finite components and 0.9 <= Math.hypot(...d) <= 1.1. Accepted values are copied without normalization."
+        },
+        "r": {"type": "number", "minimum": 300, "maximum": 55000, "description": "Brush surface radius in meters."},
+        "s": {"type": "number", "minimum": 0.05, "maximum": 1, "description": "Brush strength."}
+      }
+    }
+  }
+}

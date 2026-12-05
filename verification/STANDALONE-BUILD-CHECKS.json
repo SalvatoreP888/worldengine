@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "canonicalSourceIntact": true,
+  "worldSourceMatchesOriginalStandalone": true,
+  "gameSourceMatchesOriginalStandalone": true,
+  "cssMatchesOriginalStandalone": true,
+  "offlineHTMLBytes": 1457762,
+  "offlineHtmlSha256": "d9ea2b7678811db2929b19adcf811078ea092b60c8d95a3fe9c17085b3d00dd0",
+  "embeddedThreeRevision": "160",
+  "browserExecution": "not performed by this check"
+}

@@ -1,0 +1,30 @@
+# Existing world tests
+Command: npm test
+Working directory: project/
+Runtime: Node v24.22.3; npm 11.19.1
+Date: 2026-12-05
+Exit code: 0
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> living-planet@0.1.0 test
+> node --test tests/*.test.mjs
+
+✔ 100 km radius and ocean-covered blank world (5.290475ms)
+✔ painting changes geography and can restore ocean (0.461421ms)
+✔ paint stroke is localized on a sphere (1.091375ms)
+✔ seeded terrain deterministic and contains land and sea (19.09645ms)
+✔ neighbor cube faces use the same global surface and agree at shared vertices (0.970525ms)
+✔ coarse and fine tiles share exact common sample coordinates (0.485704ms)
+✔ face projection inverts the cube sphere (0.307557ms)
+✔ versioned save round trip keeps terrain and tree identity (2.886095ms)
+✔ invalid or unsupported save rejected (0.685631ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 134.541688
+

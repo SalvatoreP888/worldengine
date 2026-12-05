@@ -1,0 +1,55 @@
+{
+  "status": "passed",
+  "sourceFiles": [
+    {
+      "path": "project/server.mjs",
+      "bytes": 905,
+      "sha256": "815fcd796a9b6d068f34c49a219d0111928f751283217c5cacb410fc32d71c1c",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/README.md",
+      "bytes": 5033,
+      "sha256": "dc03d95d5c502cf2b772d15567cd2ee73d56749a1302790f411aa69190eba10d",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/package.json",
+      "bytes": 211,
+      "sha256": "62b67e85891b30f9f60e8a21974fae44012488b8094bd52fc66f9e0d7f2ddb47",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/index.html",
+      "bytes": 4827,
+      "sha256": "56065eeebd54ec67354465f7286a46bed95877c44bb7e05188baa2b02cb56a85",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/tests/world.test.mjs",
+      "bytes": 3377,
+      "sha256": "4154d3950cec2725b7e891fb642c6e0f58fe20baea4d2b75dafd3c780f84f5ca",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/src/style.css",
+      "bytes": 5813,
+      "sha256": "7e663a3f97c109e72c9cc69b2c783ed2a5d4d1b7e8dc9e4b98605dca19187e4e",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/src/game.mjs",
+      "bytes": 24405,
+      "sha256": "9d4920db9b613deae3a7186277e7cbef012f5735c63ab44cb6b21d157b91dc04",
+      "matches_original_archive": true
+    },
+    {
+      "path": "project/src/world.mjs",
+      "bytes": 5913,
+      "sha256": "1b2e84eb93a5736d80f5ca10efd413facb7570336671af914af8730dfb546eaa",
+      "matches_original_archive": true
+    }
+  ],
+  "count": 8,
+  "claim": "Every project file matches its corresponding original ZIP member exactly."
+}

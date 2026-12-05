@@ -1,0 +1,13 @@
+{
+  "package": "three",
+  "version": "0.160.1",
+  "filename": "three-0.160.1.tgz",
+  "registry": "https://registry.npmjs.org/",
+  "npm_shasum": "61fe2907312e8604b1f64187f58e047503847413",
+  "npm_integrity": "sha512-Bgl2wPJypDOZ1stAxwfWAcJ0WQf7QzlptsxkjYiURPz+n5k4RBDLsq+6f9Y75TYxn6aHLcWz+JNmwTOXWrQTBQ==",
+  "sha256": "d462f9bb4a53d0a75f5ebba49ec1c69847f166cd1bd6cbfdd98ce0b5b7988609",
+  "bytes": 9406353,
+  "license": "MIT",
+  "retrieved_on": "2026-12-05",
+  "purpose": "Original pinned npm distribution, bundled for offline installation; no lifecycle scripts executed."
+}

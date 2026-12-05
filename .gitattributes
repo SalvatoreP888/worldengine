@@ -1,0 +1,6 @@
+# The imported handoff manifest records exact bytes. Preserve its line endings
+# on every platform instead of allowing Git autocrlf to rewrite the snapshot.
+* -text
+*.png binary
+*.zip binary
+*.tgz binary

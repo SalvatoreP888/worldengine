@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-05",
+  "status": "passed",
+  "standalone_module_syntax": "passed",
+  "canonical_modules_syntax": "passed",
+  "original_source_files_unchanged": 8,
+  "original_tests": {
+    "passed": 9,
+    "failed": 0
+  },
+  "example_worlds_runtime_validated": 3,
+  "offline_dependency_install": "passed",
+  "three_revision": "160",
+  "runtime_rendering": "not tested in this handoff",
+  "documentation_guide_count": 12,
+  "consolidated_guide_words": 23638,
+  "source_links": "checked before archive creation",
+  "manifest": "MANIFEST.json is generated after this record; external ZIP checksum is reported separately.",
+  "markdown_files_link_checked": 20,
+  "broken_relative_links": 0
+}
