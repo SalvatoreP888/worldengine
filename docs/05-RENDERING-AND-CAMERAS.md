@@ -1,4 +1,4 @@
-# Rendering, terrain engine, cameras, and input — v0.2.0
+# Rendering, terrain engine, cameras, and input — v0.3.0
 
 This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`, `terrain.worker.mjs`, `terrain.mjs`, and `game.mjs`. Pure world generation is documented in [04-WORLD-GENERATION.md](04-WORLD-GENERATION.md). Browser QA evidence is in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
 
@@ -12,13 +12,14 @@ This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`
 | Camera | Perspective, 49° vertical FOV, near 0.7 m (0.12 m in survey below 120 m), far 3,500,000 m |
 | Generator 1 terrain material | Shared `MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 })` — legacy vertex colours |
 | Generator 2 terrain material | Fresh `MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0 })` per revision, patched by `createGen2Material(sea)` with a per-fragment colour shader and `uSea` uniform |
-| Ambient light | Hemisphere light sky `0xbad6f5`, ground `0x354f46`, intensity 1.4 |
-| Sun | Directional light `0xffeac3`, intensity 2.6; slider rotates azimuth via `(sin a×10000, 6800, cos a×10000)` |
-| Atmosphere | Additive transparent sphere radius 102,350 m with view-angle limb shader |
-| Stars | 2,300 seeded points on a distant sphere, 1.3 px, opacity 0.65 |
+| Ambient light | Hemisphere light sky `0xb6d8f5`, ground `0x2f4a40`, intensity 1.45 |
+| Sun | Directional light `0xffe7bd`, intensity 2.9; slider rotates azimuth via `(sin a×10000, 6800, cos a×10000)` |
+| Fill light | Cool directional light `0x86aee0`, intensity 0.5, opposite the sun (`(−sin a×8000, 3200, −cos a×8000)`), keeping night-side terrain and forests readable |
+| Atmosphere | Additive transparent sphere radius 102,350 m with sun-direction limb shader: blue day limb, warm twilight terminator, dim night side |
+| Stars | 2,600 seeded points on a distant sphere with per-star brightness/temperature tints (vertex colours), 1.55 px, opacity 0.85 (dimmed with survey sky) |
 | Brush ring | 96-segment line loop, depth test disabled, lifted above sampled surface |
 
-There is no WebGPU renderer, post-processing chain, cloud system, shadow map, texture/GLTF pipeline, or separate physical sky. Trees use built-in cylinder/cone geometry. A caller-supplied `material` option to `TerrainManager` overrides both terrain materials.
+There is no WebGPU renderer, post-processing chain, cloud system, shadow map, texture/GLTF pipeline, or separate physical sky. Trees use procedural merged low-poly geometries from `tree-assets.mjs` (layered three-tier conifers and clustered-blob broadleaves, flat-shaded, vertex colours + per-instance tint). A caller-supplied `material` option to `TerrainManager` overrides both terrain materials.
 
 **Source:** `game.mjs` scene setup, `setSun`; `terrain.mjs` constructor and `_materialForWorld`; `terrain-material.mjs`.
 
@@ -37,16 +38,17 @@ A tile descriptor has the same shape as v0.1 plus worker-friendly `center`:
 - **Geometry layout:** `TILE_N = 32` → 33×33 = 1089 top samples, 32×32×2 = 2048 top triangles (6144 indices); 128 skirt vertices (perimeter of 32 cells per side) lowered by `depth = clamp(width×0.055, 1, 350)` m giving 128 skirt triangles (768 indices). Total **1217 vertices, 6912 indices** (2304 triangles). At level 15, nominal tile width is ≈6.10 m and sample spacing ≈0.19 m. Perimeter walk order: top row, right column, bottom row reversed, left column reversed. Winding: top `(a, b, c)` and `(b, e, c)` with `a = y·33 + x`, `b = a+1`, `c = a+33`, `e = c+1`; skirt quads `(perimeter[i], base+i, perimeter[j])` etc. Positions are local to `tile.center`: `d×(RADIUS + sample.surface) − center`. The layout/winding/skirt rules are the same as v0.1 with the sample grid raised from 20 to 32 quads per edge for smoother silhouettes and more detail per tile.
 - **Vertex colours:** `colors` always contains `terrainColor(sample, compiled, d)` per vertex (generator 1 legacy palette or generator 2 `terrainColorV2`); skirt vertices use 0.8× the perimeter colour. Generator 2's shader ignores these colours but they remain for compatibility/fallback.
 - **Analytic normals (new):** for each top vertex, two extra `field()` samples are taken at `faceDirection(f, uu + normalStep, vv)` and `faceDirection(f, uu, vv + normalStep)` with `normalStep = (size / TILE_N) × 0.35` in face coordinates. The normalized cross product of the two surface-tangent vectors gives the normal, flipped to point outward (`dot(normal, d) >= 0`), with the radial direction as a degenerate fallback. Because the parameter step is in cube-face coordinates, normals are continuous across tile edges and cube-face edges and do not depend on neighbouring tile LODs. Skirt vertices copy their perimeter vertex's normal. This costs two extra field evaluations per vertex (three total).
-- **Generator 2 colour attributes (new):** six per-vertex float arrays over all 1217 vertices (skirts copy perimeter values):
+- **Generator 2 colour attributes (new):** seven per-vertex float arrays over all 1217 vertices (skirts copy perimeter values):
   - `aH = sample.h`
   - `aWater = sample.water` (water surface level; sea level on dry land above sea)
   - `aTemp = sample.temperature`
   - `aMoist = sample.moisture`
   - `aDensity = treeDensity(seed, d)`
   - `aDetail = 1 + fbm(d, 80, seed + 309, 3)×0.35 + sample.rough×0.003`
+  - `aSlope = clamp(1 − dot(analyticNormal, d), 0, 1)` (0 on a sphere-flat plain, larger on steep terrain)
 
-  These feed the per-fragment gen2 shader so coastlines, biome blends, and water edges are smooth across triangles instead of interpolating final RGB per vertex.
-- **Result:** `{ positions, colors, indices, normals }` plus the six attributes for generator-2 worlds. The terrain worker transfers all buffers.
+  These feed the per-fragment gen2 shader so coastlines, biome blends, and water edges are smooth across triangles instead of interpolating final RGB per vertex; `aSlope` drives render-only rock exposure and snow settling on steep faces.
+- **Result:** `{ positions, colors, indices, normals }` plus the seven attributes for generator-2 worlds. The terrain worker transfers all buffers.
 
 Skirts remain a visual gap-hiding measure; there is no geomorphing, hysteresis, neighbour-level balancing, or collider generation.
 
@@ -56,8 +58,12 @@ Skirts remain a visual gap-hiding measure; there is no geomorphing, hysteresis, 
 
 `createGen2Material(sea)` creates a `MeshStandardMaterial` named `LivingPlanetGen2Terrain` and hooks `onBeforeCompile`:
 
-- **Vertex shader:** after `#include <common>` declares six attributes (`aH`, `aWater`, `aTemp`, `aMoist`, `aDensity`, `aDetail`); after `#include <begin_vertex>` copies them to varyings (`vLpH`, `vLpWater`, `vLpTemp`, `vLpMoist`, `vLpDensity`, `vLpDetail`).
-- **Fragment shader:** after `#include <common>` adds `uniform float uSea`, the varyings, and palette constants embedded at module load from `PALETTE` in `gen2.mjs` (so CPU palette and GPU palette cannot drift). It defines `lpSmooth`, `lpWaterColor`, and `lpColor` implementing the same recipes as `terrainColorV2` (ocean shoal/shallow/mid/deep by depth, freshwater lake/river tint, `landWeights` normalized blend, forest tone from density, sand shore fringe, rock blend gated by snow share, high snow blend). It also blends land and water colour with an anti-aliased shoreline band:
+- **Vertex shader:** after `#include <common>` declares seven attributes (`aH`, `aWater`, `aTemp`, `aMoist`, `aDensity`, `aDetail`, `aSlope`); after `#include <begin_vertex>` copies them to varyings (`vLpH`, `vLpWater`, `vLpTemp`, `vLpMoist`, `vLpDensity`, `vLpDetail`, `vLpSlope`).
+- **Fragment shader:** after `#include <common>` adds `uniform float uSea`, the varyings, and palette constants embedded at module load from `PALETTE` in `gen2.mjs` (so CPU palette and GPU palette cannot drift). It defines `lpSmooth`, `lpWaterColor`, and `lpColor` implementing the same recipes as `terrainColorV2` / `landTones` (ocean shoal/shallow/mid/deep by depth, freshwater lake/river tint, `landWeights` normalized blend, density-varied biome tones for forest/grass/savanna/desert/tundra, sand shore fringe, strata rock blend, noise-shifted snow line). On top of the CPU colour path it adds render-only relief shading from `vLpSlope`:
+  - `steep = lpSmooth((vLpSlope − 0.022)/0.15)` exposes stratified rock on steep faces (`rockAmt` grows with steepness and height, slightly reduced on polar snow);
+  - alpine snow `lpSmooth((hRel − 2450 + snowNoise×500)/1300) × (1 − 0.72·steep)` settles in gentler high ground while ridges stay rocky.
+
+  It also blends land and water colour with an anti-aliased shoreline band:
 
   ```glsl
   float wm = lpSmooth(clamp((depth + 0.6) / 1.2, 0.0, 1.0));
@@ -65,12 +71,13 @@ Skirts remain a visual gap-hiding measure; there is no geomorphing, hysteresis, 
   ```
 
 - `#include <color_fragment>` is replaced with `diffuseColor.rgb *= lpColor();`.
+- `#include <roughnessmap_fragment>` is extended after the standard chunk so water gets lower roughness (`mix(roughnessFactor, 0.58 + 0.10·clamp(1 − vLpDetail), lpWetMask)` where `lpWetMask` smooths the signed water depth). This gives the directional sun a broad specular glint on oceans and lakes; terrain stays matte.
 - The shader chunks are found by canonical Three.js include tokens; creation throws if a required token is missing (would indicate a Three.js version mismatch).
 - `customProgramCacheKey = () => 'lp-gen2-material'`; `userData.lpSea = sea`.
 - Each revision owns its material (so `uSea` matches that world); swapping/discarding a revision disposes owned gen2 materials. The legacy generator-1 material is shared and disposed with the manager.
-- The shader ignores the geometry `color` attribute; it relies on the six attributes and normals. Missing include tokens or partial generator-2 attribute sets are treated as errors (manager payload validation falls back/worker fails if malformed).
+- The shader ignores the geometry `color` attribute; it relies on the seven attributes and normals. Missing include tokens or partial generator-2 attribute sets are treated as errors (manager payload validation falls back/worker fails if malformed).
 
-**Tests:** `terrain.test.mjs` checks that generator-2 tiles carry all six attributes across top and skirt vertices and that the material source injects the attributes, uniform, and palette tokens.
+**Tests:** `terrain.test.mjs` checks that generator-2 tiles carry all seven attributes across top and skirt vertices and that the material source injects the attributes, uniform, palette tokens, slope shading and water-roughness override.
 
 ## 4. TerrainManager worker pipeline
 
@@ -87,7 +94,7 @@ Main → worker:
 Worker → main:
 
 - `{ type: 'ready', revision }`
-- `{ type: 'tile', revision, id, positions, colors, indices, normals, center, width, f, l, x, y, aH?, aWater?, aTemp?, aMoist?, aDensity?, aDetail? }` with all buffers transferred.
+- `{ type: 'tile', revision, id, positions, colors, indices, normals, center, width, f, l, x, y, aH?, aWater?, aTemp?, aMoist?, aDensity?, aDetail?, aSlope? }` with all buffers transferred.
 - `{ type: 'trees', revision, id, trees }` where each tree is `{ d:[x,y,z], h, size, shade }`.
 - `{ type: 'error', revision, id, message }` on invalid requests/descriptors or exceptions.
 
@@ -161,9 +168,13 @@ Permanent tree placement is defined by `treeAt()` in `world.mjs` (generator 2 us
 
 ### Patch structure
 
-- Tree patches are level-10 cube-face tiles: 1024×1024 patches per face; each patch evaluates `TREE_CELLS = 16` candidates per axis (256 cells), matching the permanent per-face `TREE_GRID = 16384` lattice. `buildTreePatchData(compiled, tile)` iterates candidates in Y-major/X-minor order and returns `{ trees: [{ d:[x,y,z], h, size, shade }], count }` (no IDs needed for instancing; deterministic order preserves identity of positions/appearance).
-- Each populated patch renders as two `InstancedMesh` objects (trunks and crowns) in a `THREE.Group`; empty patches return zero trees and no group is created. Shared geometries: 5-sided unit cylinder trunk (radius .18/.28), 7-sided unit cone crown. Instance alignment: local Y to radial direction; trunk at `RADIUS + h + 0.24s` with scale `(.22s, .48s, .22s)`; crown at `RADIUS + h + 0.70s` with scale `(.35s, .80s, .35s)`; crown top ≈ `1.10s`; colour `setHSL(0.28 + shade×0.065, 0.30 + shade×0.16, 0.19 + shade×0.13)`. `size ∈ [3.5, 10.5)`.
-- No tree collider, animation, wind, species, impostors, or canopy LOD; distant forests are represented by the terrain forest colour, which now modulates by the same `treeDensity` field used for occupancy so colour and near-field density agree.
+- Tree patches are level-10 cube-face tiles: 1024×1024 patches per face; each patch evaluates `TREE_CELLS = 16` candidates per axis (256 cells), matching the permanent per-face `TREE_GRID = 16384` lattice. `buildTreePatchData(compiled, tile)` iterates candidates in Y-major/X-minor order and returns `{ trees: [{ d:[x,y,z], h, size, shade, kind }], count }`, where generator 2 sets `kind` to `'broadleaf'` or `'conifer'` from climate plus a stable hash, and generator 1 defaults to `'conifer'` (deterministic order preserves identity of positions/appearance).
+- **Procedural tree assets (`tree-assets.mjs`):** two merged, non-indexed, vertex-coloured, flat-shaded low-poly geometries share one `MeshStandardMaterial({ vertexColors: true, roughness: 0.93, flatShading: true })`:
+  - *conifer* — 5-sided tapered bark trunk plus three stacked 7-sided cones (radii 0.235/0.176/0.116, heights 0.46/0.41/0.40, tier colours shifting from darker green low to lighter green high), nominal height ≈1.05 world units before scaling;
+  - *broadleaf* — tapered trunk plus four faceted icosahedron canopy blobs at slightly offset positions in varied greens, nominal height ≈1.09 units.
+  The geometry origin is the trunk base; vertex colours are baked linear RGB and per-instance colour (`setColorAt`) multiplies them by a near-white tint (`lum = 0.78 + 0.42·shade`, small warm/cool hue shift) for natural variation.
+- Each populated patch creates up to two `InstancedMesh` objects (one per species actually present) in a `THREE.Group`; empty patches return zero trees and no group is created. Instance alignment: local Y to radial direction; scale `s = size × (0.90 + 0.24·shade)` with slight non-uniform X/Z variation, base sunk `0.03s`; tree top ≈ `0.95–1.2 × size`; `size ∈ [3.5, 10.5)`.
+- No tree collider, animation, wind, impostors, or canopy LOD; distant forests are represented by the terrain forest colour, which modulates by the same `treeDensity` field used for occupancy so colour and near-field density agree.
 
 ### Selection and worker requests
 
@@ -180,13 +191,13 @@ Permanent tree placement is defined by `treeAt()` in `world.mjs` (generator 2 us
 - `clearTrees()` runs on world replacement and on terrain swap (`onSwap` sets `treesPending = false` first), incrementing `treeRevision` so stale promises are ignored. While `treesPending`, vegetation stays hidden.
 - `treeCount` is the sum of loaded non-pending patch counts; HUD shows `N trees` alongside tile count when vegetation is visible.
 
-Remaining limits: abrupt 1,300 m clearance cutoff and abrupt per-patch appearance (instanced groups appear when their worker result arrives); 200-patch selection cap; no cross-face tree continuity guarantees beyond deterministic lattice; total instance cost on low-end hardware is unmeasured.
+Remaining limits: abrupt 1,300 m clearance cutoff and abrupt per-patch appearance (instanced groups appear when their worker result arrives); 200-patch selection cap (visible as a soft forest-coverage disc in survey views); no cross-face tree continuity guarantees beyond deterministic lattice; total instance cost on low-end hardware is unmeasured.
 
-**Source:** `game.mjs` tree constants, `buildTreeGroup`, `treeFocusDirection`, `updateTrees`, `clearTrees`, `onTerrainSwap`; `terrain-core.mjs` `TREE_LEVEL`, `TREE_CELLS`, `TREE_GRID`, `buildTreePatchData`; `terrain.worker.mjs` `handleTrees`; `terrain.mjs` `requestTreePatch`, `_dispatchTreeJobs`, `_scheduleTreeOnMain`.
+**Source:** `game.mjs` tree constants, `buildTreeGroup`, `treeFocusDirection`, `updateTrees`, `clearTrees`, `onTerrainSwap`; `tree-assets.mjs` `getTreeAssets`, `buildConiferGeometry`, `buildBroadleafGeometry`; `terrain-core.mjs` `TREE_LEVEL`, `TREE_CELLS`, `TREE_GRID`, `buildTreePatchData`; `terrain.worker.mjs` `handleTrees`; `terrain.mjs` `requestTreePatch`, `_dispatchTreeJobs`, `_scheduleTreeOnMain`.
 
 ## 8. Atmosphere and background
 
-Unchanged from v0.1: atmosphere sphere at 102,350 m, additive front-side rim shader with opacity `pow(1 − max(0, dot(n, eye)), 3.4) × 0.47`, visible only when altitude above base radius exceeds `RADIUS×0.035 = 3500 m`. In survey, `sky = clamp(1 − surveyHeight/17000, 0, 1)` lerps background from `#040911` to `#81aabf` by `sky×0.65` and dims stars by `(1 − sky)`. Mode/altitude transitions can still pop (LP-12).
+Atmosphere sphere at 102,350 m, additive front-side rim shader visible only when altitude above base radius exceeds `RADIUS×0.035 = 3500 m`. The limb computes `rim = pow(1 − max(0, dot(normal, viewDir)), 3.1)` and modulates colour/opacity by the sun direction (`uSunDir = normalize(sun.position)`, updated by `setSun`): day side blue (`#1a4a99`–`#2e78f0`-ish linear mix), twilight band blended toward warm orange, night side deep blue and dim (`alpha = rim × (0.16 + 0.42·day + 0.55·twilight)`). In survey, `sky = clamp(1 − surveyHeight/17000, 0, 1)` lerps background from `#040911` to `#81aabf` by `sky×0.65` and dims the star field by `(1 − sky)` (opacity 0.85 base). Mode/altitude transitions can still pop (LP-12).
 
 ## 9. God/orbit camera
 

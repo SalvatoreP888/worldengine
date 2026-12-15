@@ -4,11 +4,11 @@
 
 The repository began as a complete handoff of **v0.1.0** (`Living_Planet_Source_v0.1.zip`). Those original v0.1 project files remain available as historical evidence in Git, `originals/`, and `prototype/Living_Planet_v0.1.html`; they are no longer the current runtime. The baseline's original eight-file list and comparison record (`verification/ORIGINAL-SOURCE-COMPARISON.json`) are retained for provenance only.
 
-The canonical, editable application is now the **v0.2.0 world generation v2** source under `project/`:
+The canonical, editable application is now the **v0.3.0 world generation v2** source under `project/`:
 
 | File | Role |
 |---|---|
-| `project/package.json` | Version `0.2.0`, ES-module mode, `start`/`test` scripts, pinned `three@0.160.1` |
+| `project/package.json` | Version `0.3.0`, ES-module mode, `start`/`test` scripts, pinned `three@0.160.1` |
 | `project/server.mjs` | Loopback HTTP development server |
 | `project/index.html` | DOM: original controls plus generator controls (`#seed`, `#random-seed`, `#land`, `#land-out`, `#style`) and loading overlay |
 | `project/src/style.css` | Compact dark UI, generator control layout, responsive rules |
@@ -21,10 +21,11 @@ The canonical, editable application is now the **v0.2.0 world generation v2** so
 | `project/src/terrain-material.mjs` | Terrain materials: legacy vertex-colour material and generator-2 per-fragment colour shader material |
 | `project/src/terrain.worker.mjs` | Module worker: compiles world per revision, builds terrain tiles (and tree patch data if present), transfers buffers |
 | `project/src/terrain.mjs` | `TerrainManager`: quadtree selection, worker pool, revision-tagged pending→active swap, dirty-cap reuse, fallback, stats |
-| `project/src/game.mjs` | Scene, cameras, input/editing, biome controls, tree rendering, saves/import/export, UI wiring, debug surface |
-| `project/README.md` | Player/developer readme updated for v0.2.0 |
+| `project/src/tree-assets.mjs` | Procedural conifer and broadleaf low-poly tree geometries + shared vertex-colour material for instanced forest rendering |
+| `project/src/game.mjs` | Scene, lighting/atmosphere/star field, cameras, input/editing, biome controls, per-species tree instancing, saves/import/export, UI wiring, debug surface |
+| `project/README.md` | Player/developer readme updated for v0.3.0 |
 
-Tests under `project/tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs`, plus the golden fixture `v1-golden.json` (generated from the pre-upgrade v0.1 implementation). See [10-TESTING-AND-ACCEPTANCE.md](10-TESTING-AND-ACCEPTANCE.md) for counts and coverage.
+Tests under `project/tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `tree-assets.test.mjs`, `v1-golden.test.mjs`, plus the golden fixture `v1-golden.json` (generated from the pre-upgrade v0.1 implementation). See [10-TESTING-AND-ACCEPTANCE.md](10-TESTING-AND-ACCEPTANCE.md) for counts and coverage.
 
 ## Documentation, schemas, tools, and evidence
 
@@ -37,14 +38,14 @@ Tests under `project/tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`
 | `examples/` | `generated-world.planet.json` (canonical v2 generator 2, seed 17, grid n=128, 532,877 bytes); `blank-ocean.planet.json` and `painted-island.planet.json` (legacy v1 fixtures used for migration/compatibility checks); `README.md` |
 | `tools/build-standalone.mjs` | Multi-module + worker bundler producing CDN or offline single-file HTML from current `project/` without editing source |
 | `tools/check-examples.mjs` | Runtime validation, JSON round-trip, and CPU determinism checks for all example worlds |
-| `tools/verify-handoff.mjs` | Verifies files listed in `MANIFEST.json` (refreshed for handoff edition 2, 2026-12-15) |
-| `tools/refresh-manifest.mjs` | Regenerates `MANIFEST.json`; stamps game baseline `0.2.0`, handoff edition 2, prepared 2026-12-15 (run for this release) |
+| `tools/verify-handoff.mjs` | Verifies files listed in `MANIFEST.json` (refreshed for handoff edition 3, 2026-12-15) |
+| `tools/refresh-manifest.mjs` | Regenerates `MANIFEST.json`; stamps game baseline `0.3.0`, handoff edition 3, prepared 2026-12-15 (run for this release) |
 | `tools/browser/` | Zero-dependency CDP browser QA harness: `cdp.mjs`, `smoke.mjs`, `README.md` |
-| `tools/qa/` | `worldgen-playthrough.mjs` (39-check end-to-end v2 browser scenario) |
+| `tools/qa/` | `worldgen-playthrough.mjs` (39-check end-to-end browser scenario) and `visual-review.mjs` (overview/zoom/sun/styles/forest/mobile screenshots for art review) |
 | `verification/` | `VERIFICATION-REPORT.md` (baseline edition 1 plus appended "World generation v2 verification (2026-12-15)"), baseline comparison/test records, manifest metadata |
 | `vendor/` | Official pinned `three-0.160.1.tgz`, dependency metadata, Three.js license |
 | `originals/` | Untouched baseline handoff inputs: original source ZIP, older index variant, extra README copy |
-| `prototype/` | `Living_Planet_v0.1.html` (preserved original v0.1 CDN prototype, 40,706 bytes), `Living_Planet_Rebuilt.html` (v2 CDN single-file build, 256,629 bytes) and `Living_Planet_Offline.html` (v2 offline single-file build with embedded Three.js, 1,673,681 bytes); rebuild with `tools/build-standalone.mjs` after source changes |
+| `prototype/` | `Living_Planet_v0.1.html` (preserved original v0.1 CDN prototype, 40,706 bytes), `Living_Planet_Rebuilt.html` (v2 CDN single-file build, 273,624 bytes) and `Living_Planet_Offline.html` (v2 offline single-file build with embedded Three.js, 1,690,676 bytes); rebuild with `tools/build-standalone.mjs` after source changes |
 | `references/` | Original visual reference image and historical planning document (Unreal / 250–1,000 km proposals superseded) |
 
 ## Why there are multiple HTML files
@@ -66,7 +67,7 @@ Game source changes since v0.1.0:
 - New pure modules `core.mjs`, `v1.mjs`, `grid.mjs`, `gen2.mjs`; rewritten `world.mjs` facade with dispatch, v2 validation, normalized imported directions, grid decoding cache, and settings.
 - New terrain pipeline modules `terrain-core.mjs`, `terrain-material.mjs`, `terrain.worker.mjs`, `terrain.mjs`; `game.mjs` now uses `TerrainManager`, generator controls, interpolated strokes, dirty-cap edits, terrain-first picking, unclamped FPS, v2 storage key with legacy fallback and backup toast, loading overlay, worker-requested trees; `terrain-material.mjs` adds the per-fragment gen2 shader.
 - Regenerated standalone HTML for v2 (`prototype/Living_Planet_Rebuilt.html`, `prototype/Living_Planet_Offline.html`), smoke-checked in headless Chrome.
-- `index.html` / `style.css` gained the Planet generator controls; `package.json` version became `0.2.0`.
+- `index.html` / `style.css` gained the Planet generator controls; `package.json` version became `0.3.0`.
 - `tests/` gained `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs` + `v1-golden.json`; `world.test.mjs` updated for the v2 default world.
 - `examples/generated-world.planet.json` regenerated as a v2 baked world; blank-ocean and painted-island remain v1 fixtures.
 - Documentation, schemas (`planet-v2.schema.json` added), QA tooling (`tools/browser/`, `tools/qa/`), standalone builder, and example/handoff checkers updated.

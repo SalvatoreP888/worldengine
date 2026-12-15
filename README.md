@@ -4,19 +4,19 @@
 
 Living Planet is a Three.js prototype for creating and exploring a spherical world with a **100 km radius**. Start from an ocean canvas, generate seeded planets with continents, mountain belts, climate-biome bands, lakes and rivers, paint terrain and biomes, and descend from God view into the same geography. The long-term goal is a downloadable PC game with bird flight, walking animals, and creative tools.
 
-This repository contains **v0.2.0 — world generation v2** along with the preserved v0.1 baseline artifacts and verification records. Legacy v1 saves are migrated to canonical v2 records and still evaluate through the locked generator 1 recipe (`project/src/v1.mjs`).
+This repository contains **v0.3.0 — world generation v2** along with the preserved v0.1 baseline artifacts and verification records. Legacy v1 saves are migrated to canonical v2 records and still evaluate through the locked generator 1 recipe (`project/src/v1.mjs`).
 
 **New developer or agent?** Start with [START_HERE.md](START_HERE.md), [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md), and [AGENTS.md](AGENTS.md).
 
 ## Project at a glance
 
-| | Current v0.2.0 |
+| | Current v0.3.0 |
 |---|---|
 | World | One sphere, **100,000 m radius**; metres are canonical units |
 | Renderer | Three.js **0.160.1**, pinned for offline installation |
 | Source | Vanilla JavaScript ES modules, HTML, CSS, module Web Workers; no build step |
 | Generation | **Generator 2**: baked cube-sphere elevation + water grid (default n=128, u16q base64), calibrated land fraction, domain-warped continents, clustered mountain belts, thermal erosion, priority-flood hydrology, stream-power carving, lakes/rivers, six continuous-weight land biomes, climate bands + rain shadow; **Seed / Land % / Style** controls and Random. **Generator 1** preserves the original v1 recipe |
-| Terrain engine | Worker-built cube-sphere tiles (33×33 + skirt), analytic normals, pending→active revision swap keeping old terrain visible, dirty-cap tile reuse, deterministic quadtree plan, per-fragment gen2 colour shader vs v1 vertex colours, worker tree patches |
+| Terrain engine | Worker-built cube-sphere tiles (33×33 + skirt), analytic normals, pending→active revision swap keeping old terrain visible, dirty-cap tile reuse, deterministic quadtree plan, per-fragment gen2 colour/relief shader (slope rock, patchy snow, water glints) vs v1 vertex colours, worker tree patches for layered conifers + faceted broadleaf canopies, sunlit atmosphere limb + tinted star field + cool fill light |
 | Exploration | God/orbit view and height-following survey camera (still not a bird/animal; no physics collision) |
 | Persistence | Format **version 2** JSON with baked grid; localStorage `living-planet-world-v2` with legacy `living-planet-world-v1` fallback migration; corrupt-save `-backup` copy + visible toast; one manual slot; JSON import/export (2.5 MB limit) |
 | Future delivery | Downloadable PC game; desktop packaging, creature avatars, physics, dynamic hydrology and weather are pending |
@@ -48,7 +48,8 @@ See [Controls and user flows](docs/07-CONTROLS-AND-USER-FLOWS.md) for the comple
 ## What is implemented
 
 - Generator 2 seeded world baking: continents/archipelago/highlands styles, land-fraction target (UI 10–80%; contract 5–90%), exact 32-bit seed entry + Random, baked global elevation and water grid with erosion/hydrology, lakes and rivers.
-- Climate-driven continuous biome weights blending snow, tundra, desert, savanna, forest, and grass plus shore/ocean/lake; smooth per-fragment terrain colours; canopy density shared by forest colour and tree placement.
+- Climate-driven continuous biome weights blending snow, tundra, desert, savanna, forest, and grass plus shore/ocean/lake; ridged mountain crags and density-varied biome tints; smooth per-fragment terrain colours with steep-slope rock, noise-shifted snow line and water sun glints; canopy density shared by forest colour and tree placement.
+- Procedural low-poly tree asset set (`tree-assets.mjs`): layered three-tier conifers and clustered-blob broadleaf canopies chosen by climate, flat-shaded with per-instance tint variation; single instanced draw per species per patch.
 - Eight brushes with great-circle stroke interpolation, single 0.05 biome threshold, and sea-relative Land/Ocean targets in generator 2 (legacy rules retained for generator 1).
 - Deterministic cube-sphere terrain engine in module Web Workers: analytic normals, pending→active revision swap without blank terrain, dirty-cap tile reuse, bounded main-thread fallback, worker-tree-patch instanced conifers.
 - Terrain-first picking, sea-level and sunlight controls, God/orbit camera, height-following survey camera, unclamped FPS HUD indicator.
@@ -88,7 +89,7 @@ The handoff includes **12 focused guides** plus the consolidated [Living-Planet-
 | [07 · Controls and user flows](docs/07-CONTROLS-AND-USER-FLOWS.md) | Seed/Land/Style/Random/Generate flows, painting, explore, save/reload/migration, import/export, keyboard |
 | [08 · Provenance and package contents](docs/08-PROVENANCE-AND-PACKAGE-CONTENTS.md) | Original artifacts, current files, schemas, QA tooling, dependency provenance, release practice |
 | [09 · Known issues](docs/09-KNOWN-ISSUES.md) | v2 status for LP-01…LP-14, new grid/hydrology limits, additional notes, next tasks |
-| [10 · Testing and acceptance](docs/10-TESTING-AND-ACCEPTANCE.md) | Unit test inventory (48 tests), commands, browser QA harness, v2 acceptance matrix, manual journey |
+| [10 · Testing and acceptance](docs/10-TESTING-AND-ACCEPTANCE.md) | Unit test inventory (51 tests), commands, browser QA harness, v2 acceptance matrix, manual journey |
 | [11 · Development roadmap](docs/11-DEVELOPMENT-ROADMAP.md) | Phase progress after v2 and remaining work (bird, physics, persistence, desktop) |
 | [12 · Extension contracts](docs/12-EXTENSION-CONTRACTS.md) | Generators/versions, grid/shader attributes, worker revision rules, dirty caps/swap, save transactions, simulation scope |
 
@@ -99,10 +100,10 @@ Additional entry points: [Contribution guidance](CONTRIBUTING.md), [version note
 | Path | Purpose |
 |---|---|
 | [`project/`](project/) | Canonical editable application; make gameplay changes here |
-| [`project/src/`](project/src/) | `core`, `v1`, `grid`, `gen2`, `world`, `terrain-core`, `terrain-material`, `terrain.worker`, `terrain`, `game` ES modules + `style.css` |
+| [`project/src/`](project/src/) | `core`, `v1`, `grid`, `gen2`, `world`, `terrain-core`, `terrain-material`, `terrain.worker`, `terrain`, `tree-assets`, `game` ES modules + `style.css` |
 | [`project/index.html`](project/index.html) / [`project/src/style.css`](project/src/style.css) | Interface markup and styling incl. generator controls |
 | [`project/server.mjs`](project/server.mjs) | Local development HTTP server |
-| [`project/tests/`](project/tests/) | 5 Node test files (world, gen2, grid, terrain, v1-golden + fixture) |
+| [`project/tests/`](project/tests/) | 6 Node test files (world, gen2, grid, terrain, tree-assets, v1-golden + fixture) |
 | [`prototype/`](prototype/) | Preserved original v0.1 CDN HTML plus regenerated v2 single-file builds (`Living_Planet_Rebuilt.html` CDN, `Living_Planet_Offline.html` offline) |
 | [`docs/`](docs/) | Focused engineering/product guides, v2 design spec under `superpowers/specs/` |
 | [`schemas/`](schemas/) | `planet-v2.schema.json` (canonical v2 + accepted v1 input) and historical `planet-v1.schema.json` |
@@ -119,16 +120,17 @@ Files under `originals/` and `prototype/Living_Planet_v0.1.html` are historical 
 From the repository root (prefix with `& 'C:\Users\sal\.unsloth\node\node.exe'` where Node is not on PATH):
 
 ```sh
-npm --prefix project test          # 5 files, 48 tests observed passing
+npm --prefix project test          # 6 files, 51 tests observed passing
 node tools/check-examples.mjs      # runtime validation + round-trip + CPU determinism
 node tools/browser/smoke.mjs       # headless Chrome startup smoke (needs Chrome)
-node tools/qa/worldgen-playthrough.mjs   # 39-check end-to-end v2 browser scenario
-node tools/verify-handoff.mjs      # verifies the regenerated edition-2 MANIFEST.json
+node tools/qa/worldgen-playthrough.mjs   # 39-check end-to-end browser scenario
+node tools/qa/visual-review.mjs          # art-review screenshots: overview, sun angle, zoom, styles, forest, mobile
+node tools/verify-handoff.mjs      # verifies the regenerated edition-3 MANIFEST.json
 ```
 
-Recorded evidence for v2: **48 passing unit tests**, example checker passed, and the browser playthrough **39/39 checks** on headless Chrome with **software WebGL (SwiftShader)** — including generator controls/land targets, paint interpolation, undo/redo, lakes/biomes, survey/trees, no blank terrain frames, save/reload, legacy v1 boot/import, import/export, corrupt-save backup, and mobile layout. SwiftShader is not a hardware benchmark; no named-GPU/hardware performance baseline or manual human playthrough is recorded. See the [verification report](verification/VERIFICATION-REPORT.md) for exact scope, environment, and limits.
+Recorded evidence for v0.3.0: **51 passing unit tests** (including procedural tree-asset geometry checks), example checker passed, and the browser playthrough **39/39 checks** on headless Chrome with **software WebGL (SwiftShader)** — including generator controls/land targets, paint interpolation, undo/redo, lakes/biomes, survey/trees, no blank terrain frames, save/reload, legacy v1 boot/import, import/export, corrupt-save backup, and mobile layout. SwiftShader is not a hardware benchmark; no named-GPU/hardware performance baseline or manual human playthrough is recorded. See the [verification report](verification/VERIFICATION-REPORT.md) for exact scope, environment, and limits.
 
-`MANIFEST.json` was refreshed for handoff edition 2 / game 0.2.0 / 2026-12-15 (after v2 source, docs, examples and standalone builds were finalised). Run `node tools/verify-handoff.mjs` to check every listed file; run `tools/refresh-manifest.mjs` only when deliberately preparing a new release snapshot.
+`MANIFEST.json` was refreshed for handoff edition 3 / game 0.3.0 / 2026-12-15 (after v2 source, docs, examples and standalone builds were finalised). Run `node tools/verify-handoff.mjs` to check every listed file; run `tools/refresh-manifest.mjs` only when deliberately preparing a new release snapshot.
 
 ## Continue development
 

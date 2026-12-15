@@ -1,4 +1,4 @@
-# Architecture — Living Planet v0.2.0 (world generation v2)
+# Architecture — Living Planet v0.3.0 (world generation v2)
 
 This document describes the canonical source in `project/`. The stack is **Three.js 0.160.1, a fixed 100,000 m radius planet, vanilla JavaScript ES modules, and module Web Workers**. It is not TypeScript, Vite, React, Unreal, Electron, WebGPU, or a finished animal game. All implementation statements refer to the code under `project/src/`; proposed changes are explicitly marked as future work.
 
@@ -6,7 +6,7 @@ This document describes the canonical source in `project/`. The stack is **Three
 
 | File | Responsibility | Useful entry points |
 |---|---|---|
-| `project/package.json` | Version `0.2.0`, pinned `three@0.160.1`, `start`/`test` scripts | `scripts.start`, `scripts.test` |
+| `project/package.json` | Version `0.3.0`, pinned `three@0.160.1`, `start`/`test` scripts | `scripts.start`, `scripts.test` |
 | `project/server.mjs` | Loopback static HTTP dev server | `PORT` |
 | `project/index.html` | DOM: viewport, top actions, creator panel (brushes, seed/land/style controls, sea/sun, undo/redo), HUD, move pad, loading overlay, import map | `#seed`, `#random-seed`, `#land`, `#style`, `#generate`, `#blank`, `#loading` |
 | `project/src/core.mjs` | Constants (`RADIUS=100000`, `VERSION=2`, `GENERATOR=2`), clamp/mix/smooth/unit/dot, `hash`/`noise`/`fbm`, cube-face addressing (`faceDirection`, `faceUV`, `faceIndex`, `tileBounds`), `normalizeDirection`, base64, `slerpDirection` | pure math/shared helpers |
@@ -18,9 +18,10 @@ This document describes the canonical source in `project/`. The stack is **Three
 | `project/src/terrain-material.mjs` | Materials: legacy vertex-colour `MeshStandardMaterial` and generator-2 per-fragment colour shader material (`createGen2Material(sea)`) | shader injection through `onBeforeCompile` |
 | `project/src/terrain.worker.mjs` | Module worker: `world`/`build`/`trees` messages, compiles world per revision, transfers tile buffers and tree lists | `handleWorld`, `handleBuild`, `handleTrees` |
 | `project/src/terrain.mjs` | `TerrainManager`: quadtree selection, worker pool, revision-tagged pending→active swap, dirty-cap geometry reuse, material choice per revision, off-thread tree requests, main-thread fallback, stats | `setWorld`, `update`, `requestTreePatch`, `visibleMeshes`, `stats`, `dispose` |
-| `project/src/game.mjs` | Three.js scene, cameras, input/editing, generator controls, tree instancing, saves/import/export, UI wiring, loading overlay, `window.planetDebug` | `replaceWorld`, `generateFromSeed`, `updateTrees`, `tick` |
+| `project/src/tree-assets.mjs` | Procedural low-poly tree asset set: merged vertex-coloured conifer geometry (trunk + three cone tiers), broadleaf geometry (trunk + four faceted canopy blobs), shared flat-shaded `MeshStandardMaterial` | `getTreeAssets`, `buildConiferGeometry`, `buildBroadleafGeometry` |
+| `project/src/game.mjs` | Three.js scene, lighting (sun + cool fill), hero atmosphere/star field, cameras, input/editing, generator controls, per-species tree instancing, saves/import/export, UI wiring, loading overlay, `window.planetDebug` | `replaceWorld`, `generateFromSeed`, `updateTrees`, `tick` |
 | `project/src/style.css` | Compact creator UI, generator control styles, responsive rules | `.panel`, `.status`, `.seed-row`, `.field-row`, `.hide` |
-| `project/tests/` | Node tests: `world`, `gen2`, `grid`, `terrain`, `v1-golden` (+ `v1-golden.json`) | see doc 10 |
+| `project/tests/` | Node tests: `world`, `gen2`, `grid`, `terrain`, `tree-assets`, `v1-golden` (+ `v1-golden.json`) | see doc 10 |
 | `prototype/Living_Planet_v0.1.html` | Preserved original single-file distribution (v0.1 code, CDN Three.js) | historical |
 
 The `project/` sources are the maintainable implementation. Standalone HTML files are distribution snapshots produced by `tools/build-standalone.mjs`; edits there do not update the source and vice versa.
@@ -65,7 +66,7 @@ compileWorld(world) ─── generator 1 ──▶ v1.compileWorld (strokes + e
 
 ### Disposable rendering and workers
 
-`BufferGeometry` attributes (positions, colors, indices, normals, generator-2 colour inputs `aH/aWater/aTemp/aMoist/aDensity/aDetail`), materials, meshes, worker pools, pending/active revision state, tree instances, selection queues, and caches are derived presentation data. Rebuilding them does not alter the saved world. The pure world/grid/tile modules import no Three.js or DOM code, so Node tests run without a GPU.
+`BufferGeometry` attributes (positions, colors, indices, normals, generator-2 colour/relief inputs `aH/aWater/aTemp/aMoist/aDensity/aDetail/aSlope`), materials, meshes, worker pools, pending/active revision state, tree instances, selection queues, and caches are derived presentation data. Rebuilding them does not alter the saved world. The pure world/grid/tile modules import no Three.js or DOM code, so Node tests run without a GPU.
 
 ### Transient application state (not persisted)
 

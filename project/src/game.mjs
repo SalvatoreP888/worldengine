@@ -5,6 +5,7 @@ import {
   faceDirection, faceUV, tileBounds, clamp, unit, dot, hash
 } from './world.mjs';
 import { TerrainManager } from './terrain.mjs';
+import { getTreeAssets } from './tree-assets.mjs';
 
 const $ = id => document.getElementById(id);
 const view = $('viewport');
@@ -95,12 +96,17 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.2;
 view.appendChild(renderer.domElement);
 
-const ambient = new THREE.HemisphereLight(0xbad6f5, 0x354f46, 1.4);
-const sun = new THREE.DirectionalLight(0xffeac3, 2.6);
-scene.add(ambient, sun, sun.target);
+const ambient = new THREE.HemisphereLight(0xb6d8f5, 0x2f4a40, 1.45);
+const sun = new THREE.DirectionalLight(0xffe7bd, 2.9);
+// Cool fill opposite the sun keeps night-side terrain and forests readable.
+const fill = new THREE.DirectionalLight(0x86aee0, 0.5);
+scene.add(ambient, sun, sun.target, fill);
+const atmosphereUniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) } };
 function setSun() {
   const a = sunAngle * Math.PI / 180;
   sun.position.set(Math.sin(a) * 10000, 6800, Math.cos(a) * 10000);
+  fill.position.set(-Math.sin(a) * 8000, 3200, -Math.cos(a) * 8000);
+  atmosphereUniforms.uSunDir.value.copy(sun.position).normalize();
   $('sun-out').textContent = sunAngle + '°';
 }
 setSun();
@@ -110,7 +116,8 @@ const vegetation = new THREE.Group();
 scene.add(planet, vegetation);
 const terrain = new TerrainManager({ group: planet });
 
-// Atmospheric limb. The same sphere follows the floating origin, never a separate world.
+// Atmospheric limb. The same sphere follows the floating origin, never a separate
+// world. Sun-direction scattering warms the day/night terminator and dims the night rim.
 const atmosphere = new THREE.Mesh(
   new THREE.SphereGeometry(RADIUS + 2350, 72, 48),
   new THREE.ShaderMaterial({
@@ -118,25 +125,65 @@ const atmosphere = new THREE.Mesh(
     depthWrite: false,
     side: THREE.FrontSide,
     blending: THREE.AdditiveBlending,
-    uniforms: {},
-    vertexShader: `varying vec3 n;varying vec3 eye;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);eye=normalize(-p.xyz);gl_Position=projectionMatrix*p;}`,
-    fragmentShader: `varying vec3 n;varying vec3 eye;void main(){float f=pow(1.-max(0.,dot(normalize(n),normalize(eye))),3.4);gl_FragColor=vec4(.16,.43,.86,f*.47);}`
+    uniforms: atmosphereUniforms,
+    vertexShader: `
+      varying vec3 vAtmoNormal;
+      varying vec3 vAtmoView;
+      varying vec3 vPlanetDir;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        vAtmoNormal = normalize(normalMatrix * normal);
+        vAtmoView = normalize(-p.xyz);
+        vPlanetDir = normalize(position);
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uSunDir;
+      varying vec3 vAtmoNormal;
+      varying vec3 vAtmoView;
+      varying vec3 vPlanetDir;
+      void main() {
+        float rim = pow(1.0 - max(0.0, dot(normalize(vAtmoNormal), normalize(vAtmoView))), 3.1);
+        float sunDot = dot(normalize(vPlanetDir), normalize(uSunDir));
+        float day = smoothstep(-0.30, 0.45, sunDot);
+        float twilight = smoothstep(-0.14, 0.16, sunDot) * (1.0 - smoothstep(0.16, 0.62, sunDot));
+        vec3 dayCol = mix(vec3(0.10, 0.30, 0.78), vec3(0.18, 0.47, 0.94), day);
+        vec3 col = mix(vec3(0.025, 0.055, 0.13), dayCol, 0.25 + 0.75 * day);
+        col = mix(col, vec3(0.95, 0.48, 0.24), twilight * 0.62);
+        float alpha = rim * (0.16 + 0.42 * day + 0.55 * twilight);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
   })
 );
 atmosphere.renderOrder = 2;
 scene.add(atmosphere);
 
+// Star field: two brightness bands with subtle warm/cool tints.
 const starPositions = [];
-for (let i = 0; i < 2300; i++) {
+const starColors = [];
+const starColor = new THREE.Color();
+for (let i = 0; i < 2600; i++) {
   const y = hash(i, 3, 5, 33) * 2 - 1;
   const a = hash(i, 7, 5, 36) * Math.PI * 2;
   const r = Math.sqrt(1 - y * y) * 1200000;
   starPositions.push(Math.cos(a) * r, y * 1200000, Math.sin(a) * r);
+  const brightness = 0.35 + Math.pow(hash(i, 11, 5, 41), 2.3) * 0.95;
+  const tint = hash(i, 13, 5, 43) - 0.5;
+  starColor.setRGB(
+    brightness * (1 + tint * 0.30),
+    brightness * (1 + tint * 0.05),
+    brightness * (1 - tint * 0.26)
+  );
+  starColors.push(starColor.r, starColor.g, starColor.b);
 }
 const starGeo = new THREE.BufferGeometry();
 starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+starGeo.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
 const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
-  color: 0xc0d7e5, size: 1.3, sizeAttenuation: false, transparent: true, opacity: .65, depthWrite: false
+  size: 1.55, sizeAttenuation: false, transparent: true, opacity: .85, depthWrite: false,
+  vertexColors: true
 }));
 stars.frustumCulled = false;
 scene.add(stars);
@@ -170,14 +217,12 @@ let lastTrees = -1e9;
 let treeCount = 0;
 let treesPending = true;
 
-const trunkGeometry = new THREE.CylinderGeometry(.18, .28, 1, 5);
-const crownGeometry = new THREE.ConeGeometry(1, 1, 7, 1);
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b5741, roughness: 1 });
-const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+const treeAssets = getTreeAssets();
 const yAxis = new THREE.Vector3(0, 1, 0);
 const dummy = new THREE.Object3D();
 
 function disposeTreeGroup(group) {
+  if (!group) return;
   vegetation.remove(group);
   for (const mesh of group.children) mesh.dispose?.();
 }
@@ -192,27 +237,33 @@ function clearTrees() {
 
 function buildTreeGroup(t, trees) {
   const group = new THREE.Group();
-  if (trees.length) {
-    const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMat, trees.length);
-    const crowns = new THREE.InstancedMesh(crownGeometry, crownMat, trees.length);
-    const color = new THREE.Color();
-    for (let i = 0; i < trees.length; i++) {
-      const p = trees[i];
+  const buckets = { conifer: [], broadleaf: [] };
+  for (const tree of trees) (tree.kind === 'broadleaf' ? buckets.broadleaf : buckets.conifer).push(tree);
+  const color = new THREE.Color();
+  for (const kind of ['conifer', 'broadleaf']) {
+    const list = buckets[kind];
+    if (!list.length) continue;
+    const mesh = new THREE.InstancedMesh(treeAssets[kind], treeAssets.material, list.length);
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
       const d = V(p.d);
       dummy.quaternion.setFromUnitVectors(yAxis, d);
-      dummy.position.copy(d).multiplyScalar(RADIUS + p.h + p.size * .24).sub(t.center);
-      dummy.scale.set(p.size * .22, p.size * .48, p.size * .22);
+      const scale = p.size * (0.90 + p.shade * 0.24);
+      // Trunk-base origin, sunk slightly into the ground to avoid floating on slopes.
+      dummy.position.copy(d).multiplyScalar(RADIUS + p.h - scale * 0.03).sub(t.center);
+      dummy.scale.set(scale * (0.94 + p.shade * 0.08), scale, scale * (0.94 + (1 - p.shade) * 0.08));
       dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-      dummy.position.copy(d).multiplyScalar(RADIUS + p.h + p.size * .7).sub(t.center);
-      dummy.scale.set(p.size * .35, p.size * .8, p.size * .35);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(i, dummy.matrix);
-      crowns.setColorAt(i, color.setHSL(.28 + p.shade * .065, .30 + p.shade * .16, .19 + p.shade * .13));
+      mesh.setMatrixAt(i, dummy.matrix);
+      const lum = 0.78 + p.shade * 0.42;
+      const warm = (p.shade * 2 - 1) * 0.08;
+      if (kind === 'broadleaf') color.setRGB(lum * (1 + warm), lum, lum * (1 - warm * 1.15));
+      else color.setRGB(lum * (1 - warm * 0.45), lum, lum * (1 + warm * 0.65));
+      mesh.setColorAt(i, color);
     }
-    trunks.computeBoundingSphere();
-    crowns.computeBoundingSphere();
-    group.add(trunks, crowns);
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
   }
   group.position.copy(t.center).sub(origin);
   vegetation.add(group);
@@ -657,7 +708,7 @@ function updateCamera(dt) {
   const altitude = worldEye.length() - RADIUS;
   const sky = mode === 'survey' ? clamp(1 - surveyHeight / 17000, 0, 1) : 0;
   scene.background.set('#040911').lerp(skyColor, sky * .65);
-  stars.material.opacity = .65 * (1 - sky);
+  stars.material.opacity = .85 * (1 - sky);
   atmosphere.visible = altitude > RADIUS * .035;
   for (const o of treeCache.values()) if (o.group) o.group.position.copy(o.t.center).sub(origin);
 }

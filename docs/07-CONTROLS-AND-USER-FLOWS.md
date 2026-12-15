@@ -1,6 +1,6 @@
 # Controls and user flows
 
-This describes the v0.2.0 interface in `project/index.html` and the event handlers in `project/src/game.mjs`. It supersedes proposed control mappings in the historical planning document and the v0.1 controls guide. It describes code behavior; browser QA evidence is recorded in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
+This describes the v0.3.0 interface in `project/index.html` and the event handlers in `project/src/game.mjs`. It supersedes proposed control mappings in the historical planning document and the v0.1 controls guide. It describes code behavior; browser QA evidence is recorded in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
 
 ## 1. Modes
 

@@ -146,13 +146,15 @@ function handleBuild(message) {
     response.aMoist = data.aMoist;
     response.aDensity = data.aDensity;
     response.aDetail = data.aDetail;
+    response.aSlope = data.aSlope;
     transfer.push(
       data.aH.buffer,
       data.aWater.buffer,
       data.aTemp.buffer,
       data.aMoist.buffer,
       data.aDensity.buffer,
-      data.aDetail.buffer
+      data.aDetail.buffer,
+      data.aSlope.buffer
     );
   }
   post(response, transfer);

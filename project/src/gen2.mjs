@@ -139,8 +139,12 @@ export function fieldV2(compiled, d) {
 
   const landFactor = smooth((elevBase + 120) / 900);
   const mountain = clamp(elevBase / 3200, 0, 1);
-  const detailMid = fbm(d, 48, seed + 707, 3) * (5 + 26 * mountain) * landFactor;
-  const rough = fbm(d, 410, seed + 608, 3) * 19 * (0.35 + 0.65 * landFactor) + fbm(d, 3200, seed + 718, 2) * 2.8;
+  // Mid-scale rolling hills plus craggy ridges on high ground, derived from the
+  // same noise sample so relief gets sharper without another octave lookup.
+  const hills = fbm(d, 48, seed + 707, 3);
+  const crags = clamp(1 - Math.abs(hills) * 2.35, 0, 1);
+  const detailMid = (hills * (5 + 15 * mountain) + (crags - 0.38) * (3 + 48 * mountain)) * landFactor;
+  const rough = fbm(d, 410, seed + 608, 3) * 21 * (0.35 + 0.65 * landFactor) + fbm(d, 3200, seed + 718, 2) * 3.2;
 
   // Inland water: the reconstructed wet level meets the terrain smoothly at shores.
   // Calm the procedural detail over water and near-shore shallows so lake beds and
@@ -195,17 +199,32 @@ export function fieldV2(compiled, d) {
 const srgb = n => { n /= 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; };
 const rgb = (r, g, b) => [srgb(r), srgb(g), srgb(b)];
 export const PALETTE = {
-  deep: rgb(10, 36, 57), mid: rgb(17, 73, 101), shallow: rgb(38, 127, 132),
-  shoal: rgb(104, 164, 152),
-  sand: rgb(182, 158, 106), forest: rgb(38, 82, 43), grass: rgb(105, 144, 72),
-  desert: rgb(179, 138, 82), snow: rgb(210, 226, 231), rock: rgb(113, 109, 101),
-  tundra: rgb(128, 138, 118), savanna: rgb(154, 143, 88), sparse: rgb(118, 137, 82)
+  deep: rgb(8, 32, 58), mid: rgb(14, 72, 108), shallow: rgb(34, 132, 142),
+  shoal: rgb(112, 176, 160),
+  sand: rgb(198, 176, 128), forest: rgb(30, 78, 42), grass: rgb(94, 142, 70),
+  desert: rgb(192, 146, 90), snow: rgb(224, 234, 238), rock: rgb(112, 104, 96),
+  tundra: rgb(132, 142, 124), savanna: rgb(152, 150, 88), sparse: rgb(112, 136, 78)
 };
 const palette = PALETTE;
 const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
+// Biome tints shared by the CPU colour path and the gen2 fragment shader.
+export function landTones(temperature, moisture, density, n80) {
+  const dryPatch = 1 - smooth((moisture - 0.03) / 0.24);
+  const forestTone = mix3(palette.sparse, palette.forest, 0.35 + 0.65 * density);
+  const grassTone = mix3(palette.grass, palette.savanna, 0.30 * dryPatch * (0.5 + 0.5 * density));
+  const savannaTone = mix3(palette.savanna, palette.desert, 0.35 * smooth((density - 0.45) / 0.4));
+  const desertTone = mix3(palette.desert, palette.sand, 0.24 * smooth((density - 0.5) / 0.4));
+  const tundraTone = mix3(palette.tundra, palette.rock, 0.28 * (1 - density));
+  const strata = 0.5 + 0.5 * Math.sin((1 - temperature) * 6.0 + moisture * 3.0 + density * 4.0);
+  const rockTone = mix3([palette.rock[0] * 0.78, palette.rock[1] * 0.78, palette.rock[2] * 0.78],
+    [palette.rock[0] * 1.18, palette.rock[1] * 1.18, palette.rock[2] * 1.18], strata);
+  return { forestTone, grassTone, savannaTone, desertTone, tundraTone, rockTone };
+}
+
 export function terrainColorV2(f, world, d) {
   const seed = world.seed, sea = world.sea;
+  const n80 = fbm(d, 80, seed + 309, 3);
   let c;
   if (f.water > f.h) {
     const depth = f.water - f.h;
@@ -224,10 +243,10 @@ export function terrainColorV2(f, world, d) {
     const w = landWeights(f.temperature, f.moisture);
     const total = w.snow + w.tundra + w.desert + w.savanna + w.forest + w.grass || 1;
     const density = treeDensity(seed, d);
-    const forestTone = mix3(palette.sparse, palette.forest, 0.35 + 0.65 * density);
+    const tones = landTones(f.temperature, f.moisture, density, n80);
     const base = {
-      snow: palette.snow, tundra: palette.tundra, desert: palette.desert,
-      savanna: palette.savanna, forest: forestTone, grass: palette.grass
+      snow: palette.snow, tundra: tones.tundraTone, desert: tones.desertTone,
+      savanna: tones.savannaTone, forest: tones.forestTone, grass: tones.grassTone
     };
     c = [0, 0, 0];
     for (const k of LAND_BIOMES) {
@@ -238,11 +257,13 @@ export function terrainColorV2(f, world, d) {
     // Sandy shore fringe blends smoothly into the low coastal land.
     const shoreBlend = 1 - smooth((hRel - 8) / 62);
     if (shoreBlend > 0) c = mix3(c, palette.sand, shoreBlend * 0.82);
-    const rock = clamp((hRel - 1400) / 1800, 0, 0.82);
-    if (w.snow / total < 0.6) c = mix3(c, palette.rock, rock * (1 - w.snow / total));
-    if (hRel > 2700) c = mix3(c, palette.snow, smooth((hRel - 2700) / 1400));
+    const snowShare = w.snow / total;
+    const rock = clamp((hRel - 1100) / 1900, 0, 0.86);
+    c = mix3(c, tones.rockTone, rock * (1 - 0.55 * snowShare));
+    const snowNoise = clamp((density - 0.62) * 2.2, -1, 1);
+    c = mix3(c, palette.snow, smooth((hRel - 2450 + snowNoise * 500) / 1300));
   }
-  const detail = 1 + fbm(d, 80, seed + 309, 3) * .35 + f.rough * .003;
+  const detail = 1 + n80 * .35 + f.rough * .003;
   return [clamp(c[0] * detail, 0, 1), clamp(c[1] * detail, 0, 1), clamp(c[2] * detail, 0, 1)];
 }
 
@@ -253,9 +274,11 @@ export function treeAtV2(compiled, face, x, y, grid = 16384) {
   const f = fieldV2(compiled, d);
   if (f.biome !== 'forest' || f.h < compiled.sea + 35 || f.water > f.h + 0.01) return null;
   if (hash(x, y, face, seed + 103) > 0.85 * treeDensity(seed, d)) return null;
+  const broadleafScore = (f.temperature - 0.36) + (f.moisture - 0.04) * 0.35 + (hash(x, y, face, seed + 106) - 0.5) * 0.16;
   return {
     id: `${face}:${x}:${y}`, d, h: f.h,
     size: 3.5 + hash(x, y, face, seed + 104) * 7,
-    shade: hash(x, y, face, seed + 105)
+    shade: hash(x, y, face, seed + 105),
+    kind: broadleafScore > 0 ? 'broadleaf' : 'conifer'
   };
 }

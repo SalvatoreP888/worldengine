@@ -51,7 +51,7 @@ const FALLBACK_TIME_BUDGET_MS = 6;
 const EXPECTED_POSITION_COUNT = TILE_VERTICES * 3;
 const EXPECTED_COLOR_COUNT = TILE_VERTICES * 3;
 const EXPECTED_INDEX_COUNT = TILE_INDICES;
-const GEN2_ATTRIBUTE_NAMES = ['aH', 'aWater', 'aTemp', 'aMoist', 'aDensity', 'aDetail'];
+const GEN2_ATTRIBUTE_NAMES = ['aH', 'aWater', 'aTemp', 'aMoist', 'aDensity', 'aDetail', 'aSlope'];
 const MAX_WORKERS = 16;
 
 function nowMs() {
@@ -257,7 +257,11 @@ function normalizeTreeList(value) {
     if (!Number.isFinite(item.h) || !Number.isFinite(item.size) || !Number.isFinite(item.shade)) {
       return null;
     }
-    trees.push({ d: [d[0], d[1], d[2]], h: item.h, size: item.size, shade: item.shade });
+    if (item.kind !== undefined && item.kind !== 'conifer' && item.kind !== 'broadleaf') return null;
+    trees.push({
+      d: [d[0], d[1], d[2]], h: item.h, size: item.size, shade: item.shade,
+      kind: item.kind === 'broadleaf' ? 'broadleaf' : 'conifer'
+    });
   }
   return trees;
 }

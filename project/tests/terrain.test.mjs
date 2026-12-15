@@ -418,13 +418,13 @@ test('analytic normals are unit length, outward and match the finite-difference 
 test('generator 2 tiles carry per-vertex colour attributes over top and skirt', () => {
   assert.equal(compiled.generator, 1);
   const v1Data = build(tileDesc(4, 2, 2, 2));
-  for (const name of ['aH', 'aWater', 'aTemp', 'aMoist', 'aDensity', 'aDetail']) {
+  for (const name of ['aH', 'aWater', 'aTemp', 'aMoist', 'aDensity', 'aDetail', 'aSlope']) {
     assert.equal(v1Data[name], undefined, `v1 tiles should omit ${name}`);
   }
 
   const tile = tileDesc(4, 2, 2, 2);
   const data = buildTileData(compiledGen2, tile);
-  const names = ['aH', 'aWater', 'aTemp', 'aMoist', 'aDensity', 'aDetail'];
+  const names = ['aH', 'aWater', 'aTemp', 'aMoist', 'aDensity', 'aDetail', 'aSlope'];
   for (const name of names) {
     assert.ok(data[name] instanceof Float32Array, `${name} must be a Float32Array`);
     assert.equal(data[name].length, TILE_VERTICES, `${name} must cover all top and skirt vertices`);
@@ -448,6 +448,7 @@ test('generator 2 tiles carry per-vertex colour attributes over top and skirt', 
       assert.ok(Math.abs(data.aDensity[index] - treeDensity(compiledGen2.seed, d)) < 1e-5);
       const detail = 1 + fbm(d, 80, compiledGen2.seed + 309, 3) * 0.35 + sample.rough * 0.003;
       assert.ok(Math.abs(data.aDetail[index] - detail) < 1e-5);
+      assert.ok(data.aSlope[index] >= 0 && data.aSlope[index] <= 1);
     }
   }
 
@@ -479,12 +480,14 @@ test('gen2 terrain material injects shader attributes, uniform and palette', () 
   };
   material.onBeforeCompile(fakeShader);
   assert.equal(fakeShader.uniforms.uSea.value, 123.5);
-  for (const token of ['attribute float aH;', 'attribute float aWater;', 'attribute float aTemp;', 'attribute float aMoist;', 'attribute float aDensity;', 'attribute float aDetail;']) {
+  for (const token of ['attribute float aH;', 'attribute float aWater;', 'attribute float aTemp;', 'attribute float aMoist;', 'attribute float aDensity;', 'attribute float aDetail;', 'attribute float aSlope;']) {
     assert.ok(fakeShader.vertexShader.includes(token), `vertex shader missing ${token}`);
   }
-  for (const token of ['vLpH = aH;', 'vLpWater = aWater;', 'vLpDetail = aDetail;']) {
+  for (const token of ['vLpH = aH;', 'vLpWater = aWater;', 'vLpDetail = aDetail;', 'vLpSlope = aSlope;']) {
     assert.ok(fakeShader.vertexShader.includes(token), `vertex shader missing ${token}`);
   }
+  assert.ok(fakeShader.fragmentShader.includes('roughnessFactor = mix(roughnessFactor'));
+  assert.ok(fakeShader.fragmentShader.includes('float steep = lpSmooth((vLpSlope - 0.022) / 0.15);'));
   assert.ok(fakeShader.fragmentShader.includes('uniform float uSea;'));
   assert.ok(fakeShader.fragmentShader.includes('diffuseColor.rgb *= lpColor();'));
   assert.ok(!fakeShader.fragmentShader.includes('#include <color_fragment>'));
@@ -578,17 +581,18 @@ test('buildTreePatchData returns deterministic tree lists over the 16x16 global 
   for (let cy = 0; cy < TREE_CELLS; cy++) {
     for (let cx = 0; cx < TREE_CELLS; cx++) {
       const tree = treeAt(compiled, tile.f, tile.x * TREE_CELLS + cx, tile.y * TREE_CELLS + cy, TREE_GRID);
-      if (tree) expected.push({ d: [tree.d[0], tree.d[1], tree.d[2]], h: tree.h, size: tree.size, shade: tree.shade });
+      if (tree) expected.push({ d: [tree.d[0], tree.d[1], tree.d[2]], h: tree.h, size: tree.size, shade: tree.shade, kind: tree.kind ?? 'conifer' });
     }
   }
   assert.deepEqual(data.trees, expected);
   for (const tree of data.trees) {
-    assert.deepEqual(Object.keys(tree).sort(), ['d', 'h', 'shade', 'size']);
+    assert.deepEqual(Object.keys(tree).sort(), ['d', 'h', 'kind', 'shade', 'size']);
     assert.ok(Array.isArray(tree.d) && tree.d.length === 3);
     assert.ok(Math.abs(Math.hypot(...tree.d) - 1) < 1e-9);
     assert.ok(Number.isFinite(tree.h) && Number.isFinite(tree.size) && Number.isFinite(tree.shade));
     assert.ok(tree.size >= 3.5 && tree.size <= 10.5);
     assert.ok(tree.shade >= 0 && tree.shade <= 1);
+    assert.ok(tree.kind === 'conifer' || tree.kind === 'broadleaf');
   }
 
   // Deterministic and fresh objects each call.

@@ -1,12 +1,12 @@
 # 11 — Continuation roadmap and definition of done
 
-The product target remains a downloadable PC game built on Three.js with a fixed 100 km-radius planet, preserving the approved creator/explorer experience and existing v1 worlds. This roadmap tracks what world generation v2 (v0.2.0, 2026-12-15) delivered and what remains.
+The product target remains a downloadable PC game built on Three.js with a fixed 100 km-radius planet, preserving the approved creator/explorer experience and existing v1 worlds. This roadmap tracks what world generation v2 (v0.3.0, 2026-12-15) delivered and what remains.
 
 ## Phase A — Establish and protect the baseline — **partially complete**
 
 **Delivered in v2:** pinned Three.js 0.160.1 and offline install path retained; source syntax/test commands documented; zero-dependency browser QA harness (`tools/browser/`) with startup smoke + full software-WebGL playthrough covering boot, generation, painting, undo/redo, explore, save/reload, legacy v1 migration, import/export, corrupt-save recovery, and mobile layout; screenshots/reports saved under `QA_TMP_DIR`; generator-1 golden fixtures guard v1 fidelity; baseline archives (`originals/`, `prototype/Living_Planet_v0.1.html`, edition-1 verification records) preserved.
 
-**Remaining:** recorded baseline on named GPU hardware and mainstream browsers (real frame times, memory, visual review of the gen2 shader, lakes/rivers, and tree transitions); manual human playthrough; run full QA on regenerated v2 standalone CDN/offline HTML over HTTP and resolve the `file://` worker fallback (builds were smoke-checked in headless Chrome); update the remaining legacy v1 schema prose. `MANIFEST.json` is already refreshed for handoff edition 2 and the UI header now reads "World forge · 0.2".
+**Remaining:** recorded baseline on named GPU hardware and mainstream browsers (real frame times, memory, visual review of the gen2 shader, lakes/rivers, and tree transitions); manual human playthrough; run full QA on regenerated v2 standalone CDN/offline HTML over HTTP and resolve the `file://` worker fallback (builds were smoke-checked in headless Chrome); update the remaining legacy v1 schema prose. `MANIFEST.json` is already refreshed for handoff edition 3 and the UI header now reads "World forge · 0.3".
 
 ## Phase B — Make world editing and descent dependable — **partially complete**
 

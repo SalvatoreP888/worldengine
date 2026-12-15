@@ -132,6 +132,7 @@ export function buildTileData(compiled, tile) {
   let aMoist = null;
   let aDensity = null;
   let aDetail = null;
+  let aSlope = null;
   if (isGen2) {
     aH = new Array(totalVertices);
     aWater = new Array(totalVertices);
@@ -139,6 +140,7 @@ export function buildTileData(compiled, tile) {
     aMoist = new Array(totalVertices);
     aDensity = new Array(totalVertices);
     aDetail = new Array(totalVertices);
+    aSlope = new Array(totalVertices);
   }
 
   const normalStep = (size / TILE_N) * NORMAL_STEP_FRACTION;
@@ -208,6 +210,8 @@ export function buildTileData(compiled, tile) {
         aMoist[vi] = sample.moisture;
         aDensity[vi] = treeDensity(seed, d);
         aDetail[vi] = 1 + fbm(d, 80, seed + 309, 3) * 0.35 + sample.rough * 0.003;
+        // Slope measure: 0 on a base-sphere-flat plain, larger on steep terrain.
+        aSlope[vi] = clamp(1 - (nx * d[0] + ny * d[1] + nz * d[2]), 0, 1);
       }
       vi++;
     }
@@ -261,6 +265,7 @@ export function buildTileData(compiled, tile) {
       aMoist[skirtIndex] = aMoist[index];
       aDensity[skirtIndex] = aDensity[index];
       aDetail[skirtIndex] = aDetail[index];
+      aSlope[skirtIndex] = aSlope[index];
     }
   }
 
@@ -287,6 +292,7 @@ export function buildTileData(compiled, tile) {
     result.aMoist = Float32Array.from(aMoist);
     result.aDensity = Float32Array.from(aDensity);
     result.aDetail = Float32Array.from(aDetail);
+    result.aSlope = Float32Array.from(aSlope);
   }
   return result;
 }
@@ -324,6 +330,7 @@ export function buildTreePatchData(compiled, tile) {
         h: tree.h,
         size: tree.size,
         shade: tree.shade,
+        kind: tree.kind === 'broadleaf' ? 'broadleaf' : 'conifer',
       });
     }
   }

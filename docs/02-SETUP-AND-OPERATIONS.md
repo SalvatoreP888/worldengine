@@ -2,7 +2,7 @@
 
 ## What the project requires
 
-The canonical project uses vanilla JavaScript ES modules, one pinned runtime dependency (`three` version `0.160.1`), and a tiny Node HTTP server. There is no compile/transpile stage. `project/package.json` is version `0.2.0` and advertises Node.js 18 or newer; the Node version actually used for the December 2026 checks was Node **24.18.0** (see `verification/VERIFICATION-REPORT.md`). Compatibility with every advertised Node version has not been tested.
+The canonical project uses vanilla JavaScript ES modules, one pinned runtime dependency (`three` version `0.160.1`), and a tiny Node HTTP server. There is no compile/transpile stage. `project/package.json` is version `0.3.0` and advertises Node.js 18 or newer; the Node version actually used for the December 2026 checks was Node **24.18.0** (see `verification/VERIFICATION-REPORT.md`). Compatibility with every advertised Node version has not been tested.
 
 A renderer launch needs a desktop browser that supports ES modules, module Web Workers, and the WebGL used by this Three.js release. The browser QA harness also needs a Chrome-family browser and Node 24 built-ins (`WebSocket`, `fetch`, `child_process`) — no npm packages are needed for QA.
 
@@ -69,7 +69,7 @@ From `project/` (all tests are CPU-only; they do not need Three.js or a GPU):
 node --test tests/*.test.mjs
 ```
 
-This is the same command as `npm test`. At the time of writing there are 5 test files (`world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs`) and 44 passing tests; see [10-TESTING-AND-ACCEPTANCE.md](10-TESTING-AND-ACCEPTANCE.md) for the inventory. The terrain engineer's follow-up may add tests.
+This is the same command as `npm test`. At the time of writing there are 6 test files (`world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `tree-assets.test.mjs`, `v1-golden.test.mjs`) and 44 passing tests; see [10-TESTING-AND-ACCEPTANCE.md](10-TESTING-AND-ACCEPTANCE.md) for the inventory. The terrain engineer's follow-up may add tests.
 
 From the repository root:
 
@@ -80,7 +80,7 @@ node tools/refresh-manifest.mjs       # only when deliberately preparing a new h
 ```
 
 - `tools/check-examples.mjs` validates the three example worlds through the actual importer, JSON round-trip, and sampled CPU reconstruction. The generated example is checked for a baked grid. It is not a browser or JSON Schema validator.
-- `tools/verify-handoff.mjs` compares every file listed in `MANIFEST.json` against its recorded size and SHA-256. `MANIFEST.json` was refreshed for handoff edition 2 (game 0.2.0, 2026-12-15) after the v2 source, docs, examples and standalone builds were finalised. `tools/refresh-manifest.mjs` stamps that edition and should only be re-run when deliberately preparing a new release snapshot.
+- `tools/verify-handoff.mjs` compares every file listed in `MANIFEST.json` against its recorded size and SHA-256. `MANIFEST.json` was refreshed for handoff edition 3 (game 0.3.0, 2026-12-15) after the v2 source, docs, examples and standalone builds were finalised. `tools/refresh-manifest.mjs` stamps that edition and should only be re-run when deliberately preparing a new release snapshot.
 - Syntax checks for the modules:
 
 ```sh
@@ -118,11 +118,15 @@ Commands from the repository root (prefix with the explicit Node path on this ma
 # save/reload, legacy v1 boot/import, import/export, corrupt-save backup, mobile layout, console errors.
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/worldgen-playthrough.mjs
 
+# Art-review screenshots (headless Chrome, seed 17 overview/sun 215/zoom, archipelago, highlands peak zoom,
+# forest survey at low altitude, mobile layout) written to QA_TMP_DIR\visual-review.
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/visual-review.mjs
+
 ```
 
 `smoke.mjs` options include `--url http://localhost:5173/` (use a running server instead of spawning one), `--out <dir>`, `--timeout <ms>`, and `--new-ui`. Screenshots and reports default to `C:\Users\sal\AppData\Local\Temp\opencode\lp-qa\` (`QA_TMP_DIR`); the playthrough writes `playthrough\report.json` plus `00-blank.png` … `12-mobile.png` there.
 
-Both scripts use headless Chrome with **software WebGL** (`--enable-unsafe-swiftshader --use-angle=swiftshader`). They prove real browser module loading, DOM input, WebGL rendering, storage, file download/upload, and absence of blank terrain frames in that configuration. Frame rates and timings from SwiftShader are **not** a hardware GPU benchmark. Each run uses a fresh temporary browser profile, so it never touches the user's real browser storage.
+The QA scripts use headless Chrome with **software WebGL** (`--enable-unsafe-swiftshader --use-angle=swiftshader`). They prove real browser module loading, DOM input, WebGL rendering, storage, file download/upload, and absence of blank terrain frames in that configuration. Frame rates and timings from SwiftShader are **not** a hardware GPU benchmark. Each run uses a fresh temporary browser profile, so it never touches the user's real browser storage.
 
 ## Combined / standalone HTML options
 

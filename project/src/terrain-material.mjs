@@ -2,10 +2,12 @@
 //
 // The same colour recipe as terrainColorV2() in gen2.mjs is evaluated in the
 // fragment shader from interpolated per-vertex attributes (height, water level,
-// temperature, moisture, forest density and detail), which removes the
+// temperature, moisture, forest density, detail and slope), which removes the
 // per-vertex coastline/biome stair-stepping while keeping the linear RGB
-// palette identical. Generator 1 worlds keep the legacy vertex-coloured
-// MeshStandardMaterial.
+// palette identical. On top of the CPU formula the shader exposes rock on steep
+// slopes, lets snow settle on gentler high ground and lowers water roughness so
+// the sun casts specular ocean glints. Generator 1 worlds keep the legacy
+// vertex-coloured MeshStandardMaterial.
 
 import * as THREE from 'three';
 import { PALETTE } from './gen2.mjs';
@@ -44,12 +46,14 @@ attribute float aTemp;
 attribute float aMoist;
 attribute float aDensity;
 attribute float aDetail;
+attribute float aSlope;
 varying float vLpH;
 varying float vLpWater;
 varying float vLpTemp;
 varying float vLpMoist;
 varying float vLpDensity;
 varying float vLpDetail;
+varying float vLpSlope;
 `;
 
 const VERTEX_ASSIGNMENTS = /* glsl */ `
@@ -59,6 +63,7 @@ vLpTemp = aTemp;
 vLpMoist = aMoist;
 vLpDensity = aDensity;
 vLpDetail = aDetail;
+vLpSlope = aSlope;
 `;
 
 const FRAGMENT_HEADER = /* glsl */ `
@@ -69,6 +74,7 @@ varying float vLpTemp;
 varying float vLpMoist;
 varying float vLpDensity;
 varying float vLpDetail;
+varying float vLpSlope;
 ${PALETTE_GLSL}
 
 float lpSmooth(float x) {
@@ -117,23 +123,40 @@ vec3 lpColor() {
   float total = wSnow + wTundra + wDesert + wSavanna + wForest + wGrass;
   if (total == 0.0) total = 1.0;
 
+  // landTones() from gen2.mjs: density-driven biome tints shared with the CPU colour path.
+  float dryPatch = 1.0 - lpSmooth((m - 0.03) / 0.24);
+  float n80 = clamp((vLpDetail - 1.0) / 0.35, -1.0, 1.0);
   vec3 forestTone = mix(LP_SPARSE, LP_FOREST, 0.35 + 0.65 * vLpDensity);
+  vec3 grassTone = mix(LP_GRASS, LP_SAVANNA, 0.30 * dryPatch * (0.5 + 0.5 * vLpDensity));
+  vec3 savannaTone = mix(LP_SAVANNA, LP_DESERT, 0.35 * lpSmooth((vLpDensity - 0.45) / 0.4));
+  vec3 desertTone = mix(LP_DESERT, LP_SAND, 0.24 * lpSmooth((vLpDensity - 0.50) / 0.4));
+  vec3 tundraTone = mix(LP_TUNDRA, LP_ROCK, 0.28 * (1.0 - vLpDensity));
+  float strata = 0.5 + 0.5 * sin((1.0 - t) * 6.0 + m * 3.0 + vLpDensity * 4.0);
+  vec3 rockTone = mix(LP_ROCK * 0.78, LP_ROCK * 1.18, strata);
+
   vec3 landCol = (
     LP_SNOW * wSnow +
-    LP_TUNDRA * wTundra +
-    LP_DESERT * wDesert +
-    LP_SAVANNA * wSavanna +
+    tundraTone * wTundra +
+    desertTone * wDesert +
+    savannaTone * wSavanna +
     forestTone * wForest +
-    LP_GRASS * wGrass
+    grassTone * wGrass
   ) / total;
 
   float hRel = h - uSea;
   float shoreBlend = 1.0 - lpSmooth((hRel - 8.0) / 62.0);
   if (shoreBlend > 0.0) landCol = mix(landCol, LP_SAND, shoreBlend * 0.82);
-  float rock = clamp((hRel - 1400.0) / 1800.0, 0.0, 0.82);
+
+  // Alpine / relief shading: exposed stratified rock on steep faces, patchy snow
+  // on gentler high ground (gullies stay white while ridges shed snow).
   float snowShare = wSnow / total;
-  if (snowShare < 0.6) landCol = mix(landCol, LP_ROCK, rock * (1.0 - snowShare));
-  if (hRel > 2700.0) landCol = mix(landCol, LP_SNOW, lpSmooth((hRel - 2700.0) / 1400.0));
+  float steep = lpSmooth((vLpSlope - 0.022) / 0.15);
+  float rockH = clamp((hRel - 900.0) / 2300.0, 0.0, 1.0);
+  float rockAmt = clamp(steep * (0.40 + 0.60 * rockH) + rockH * 0.42 * (1.0 - 0.45 * snowShare) * (1.0 - 0.35 * steep), 0.0, 0.93);
+  landCol = mix(landCol, rockTone, rockAmt);
+  float snowNoise = clamp((vLpDensity - 0.62) * 2.2, -1.0, 1.0);
+  float alpine = lpSmooth((hRel - 2450.0 + snowNoise * 500.0) / 1300.0) * (1.0 - 0.72 * steep);
+  landCol = mix(landCol, LP_SNOW, alpine);
 
   vec3 waterCol = lpWaterColor(max(depth, 0.0), water);
   // Anti-aliased shoreline band between land colour and water colour.
@@ -183,6 +206,15 @@ export function createGen2Material(sea = 0) {
       '#include <color_fragment>',
       'diffuseColor.rgb *= lpColor();',
       'fragment #include <color_fragment>'
+    );
+    // Smoother water gives the sun a broad specular glint on oceans and lakes.
+    shader.fragmentShader = replaceChunk(
+      shader.fragmentShader,
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      float lpWetMask = lpSmooth(clamp(((vLpWater - vLpH) + 0.5) / 1.5, 0.0, 1.0));
+      roughnessFactor = mix(roughnessFactor, 0.58 + 0.10 * clamp(1.0 - vLpDetail, 0.0, 1.0), lpWetMask);`,
+      'fragment #include <roughnessmap_fragment>'
     );
   };
   material.customProgramCacheKey = () => 'lp-gen2-material';
