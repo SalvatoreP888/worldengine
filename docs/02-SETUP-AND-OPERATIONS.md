@@ -96,6 +96,11 @@ node --check project/src/game.mjs
 node --check project/server.mjs
 ```
 
+## CI and GitHub Pages deployment
+
+- `.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual dispatch: it syntax-checks every `project/src/*.mjs`, server and tool module, installs the bundled Three.js archive offline, runs `npm --prefix project test` and validates the example worlds.
+- `.github/workflows/pages.yml` runs on pushes to `main` / manual dispatch. It installs the pinned Three.js archive, rebuilds the offline single-file HTML and compares it byte-for-byte with the committed `prototype/Living_Planet_Offline.html` (failing if source changed without rebuilding), then publishes it as `index.html` through GitHub Pages Actions at `https://salvatorep888.github.io/worldengine/`. After editing any bundled source, run `node tools/build-standalone.mjs --mode=offline` and commit the regenerated `prototype/Living_Planet_Offline.html` so the deployed site matches the code.
+
 ## Browser QA harness
 
 `tools/browser/` contains a zero-dependency Chrome DevTools Protocol harness. See [tools/browser/README.md](../tools/browser/README.md) for the API. Requirements:

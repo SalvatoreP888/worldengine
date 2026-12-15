@@ -21,6 +21,10 @@ This repository contains **v0.3.0 — world generation v2** along with the prese
 | Persistence | Format **version 2** JSON with baked grid; localStorage `living-planet-world-v2` with legacy `living-planet-world-v1` fallback migration; corrupt-save `-backup` copy + visible toast; one manual slot; JSON import/export (2.5 MB limit) |
 | Future delivery | Downloadable PC game; desktop packaging, creature avatars, physics, dynamic hydrology and weather are pending |
 
+## Play online
+
+GitHub Pages serves the latest single-file offline build at **https://salvatorep888.github.io/worldengine/** (deployed from `main` by `.github/workflows/pages.yml`, which verifies that `prototype/Living_Planet_Offline.html` matches a fresh rebuild of `project/` before publishing). The page is a self-contained HTTPS site with no external requests; saves use that origin's browser storage, so export world files for safekeeping.
+
 ## Run locally
 
 Clone this repository using a GitHub account with access, then open a terminal in the repository root. Install Node.js and npm first. The source declares Node 18+; checks here used Node 24.18.0 (see the [verification report](verification/VERIFICATION-REPORT.md)). On the current Windows workspace Node is not on `PATH`: use `C:\Users\sal\.unsloth\node\node.exe`.

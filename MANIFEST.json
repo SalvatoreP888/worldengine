@@ -19,8 +19,13 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "bytes": 1333,
-      "sha256": "f7823ffbf9e80eaa49067b923b0f8e51907238ef1d9ee8b8437ee748c397736b"
+      "bytes": 1591,
+      "sha256": "88bff06434ac8de8eaff01888323d0b89676a7492d0468d39353bfbfce9b9af1"
+    },
+    {
+      "path": ".github/workflows/pages.yml",
+      "bytes": 1910,
+      "sha256": "391bf77d9afb226a122e037dd9ff83df617c278755b19e1dc08a2139875ce146"
     },
     {
       "path": ".gitignore",
@@ -29,8 +34,8 @@
     },
     {
       "path": ".opencode/opencode-loop/loop.log",
-      "bytes": 152,
-      "sha256": "ced9561916bea5432536601445cd490d5f0949b44b18a118cebb5f310b853b2c"
+      "bytes": 304,
+      "sha256": "bc928d07ffacccafb07b907dc12311227e55a1c10420707fcdee6ae4eee97676"
     },
     {
       "path": "AGENTS.md",
@@ -49,8 +54,8 @@
     },
     {
       "path": "docs/02-SETUP-AND-OPERATIONS.md",
-      "bytes": 15499,
-      "sha256": "a1428f46a1a4c25dad71c619071f3c4bb22a2f99cb07f4b4d4b7f5fea280979b"
+      "bytes": 16404,
+      "sha256": "db8e684dcf0bcc6e01837945e7df9bd7436a9c3ed5bbe02047d9fbc46f9b9ce2"
     },
     {
       "path": "docs/03-ARCHITECTURE.md",
@@ -289,8 +294,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 14974,
-      "sha256": "0d71424b08297f5b7c58da2aa16c493f88b7b8e8344455182688c3c258add095"
+      "bytes": 15420,
+      "sha256": "45c6926355129468756b017769ccdd4ba2b9d2d38561e34771491561a1eb2bfe"
     },
     {
       "path": "references/Original-Planet-Visual.png",

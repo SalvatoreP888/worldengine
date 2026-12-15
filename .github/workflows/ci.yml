@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   world-model:
-    name: World model and example saves
+    name: World model, terrain assets and example saves
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -29,15 +29,18 @@ jobs:
           node-version: '24'
       - name: Check source syntax
         run: |
-          node --check project/src/world.mjs
-          node --check project/src/game.mjs
-          node --check project/server.mjs
-      - name: Run world-model tests
+          for file in project/src/*.mjs project/server.mjs tools/*.mjs tools/browser/*.mjs tools/qa/*.mjs; do
+            node --check "$file"
+          done
+      - name: Install pinned Three.js from the bundled archive
+        working-directory: project
+        run: npm install --offline --ignore-scripts --no-save --package-lock=false --no-audit --no-fund ../vendor/three-0.160.1.tgz
+      - name: Run unit tests
         run: npm --prefix project test
       - name: Validate example saves and deterministic round trips
         run: node tools/check-examples.mjs
 
 # These are CPU checks. Rendering, camera behavior, input, and performance
-# require the browser checklist in docs/10-TESTING-AND-ACCEPTANCE.md.
-# MANIFEST.json is the frozen handoff snapshot, so normal development CI does
-# not require its checksums to remain unchanged after intentional edits.
+# require the browser QA scripts in docs/10-TESTING-AND-ACCEPTANCE.md.
+# MANIFEST.json is a release snapshot, so normal development CI does not
+# require its checksums to remain unchanged after intentional edits.
