@@ -1,41 +1,38 @@
 # Paste this into the next agent
 
-You are continuing **Living Planet**, a Three.js world-creation and exploration game for Sal. The attached `Living-Planet-Agent-Handoff` package contains the actual source, the accepted prototype, documentation, original inputs, sample saves, verification records, and the original pinned Three.js dependency.
-
-Sal called this **a solid prototype** and wants to continue from it. Treat the existing experience as the baseline. Read `START_HERE.md`, `AGENTS.md`, `docs/01-PRODUCT-VISION-AND-SCOPE.md`, `docs/02-SETUP-AND-OPERATIONS.md`, `docs/09-KNOWN-ISSUES.md`, and `verification/VERIFICATION-REPORT.md` before changing code.
+You are continuing **Living Planet**, a Three.js world-creation and exploration game for Sal, now at **v0.2.0 (world generation v2)**. The repository contains the canonical source, documentation, legacy v0.1 baseline artifacts, sample saves, a browser QA harness, and the pinned Three.js dependency. Read `START_HERE.md`, `AGENTS.md`, `docs/01-PRODUCT-VISION-AND-SCOPE.md`, `docs/03-ARCHITECTURE.md`, `docs/04-WORLD-GENERATION.md`, `docs/09-KNOWN-ISSUES.md`, `docs/12-EXTENSION-CONTRACTS.md`, and `verification/VERIFICATION-REPORT.md` before changing code. `AGENTS.md` and the individual docs describe v2.
 
 ## Confirmed direction
 
-- Keep **Three.js** and a **100 km radius** world (`RADIUS = 100000` meters).
-- The eventual delivery target is a downloadable PC game. The current artifact runs in a browser; desktop packaging is pending.
-- The player paints continents and oceans, sculpts terrain, and establishes procedural biomes and forests.
-- The planet seen from orbit must be the same world explored close to the ground.
-- The long-term forms are God, bird, and walking animal, with world saving and creative tools.
-- The supplied reference image establishes a lush, atmospheric, stylized natural world. Preserve the clear, compact UI and the user's existing work.
+- Keep **Three.js 0.160.1** and a fixed **100 km radius** world (`RADIUS = 100000` metres). No engine migration, TypeScript, Vite, or physics engine unless deliberately chosen later.
+- Eventual delivery target is a downloadable PC game; current artifact runs in a browser. Desktop packaging is pending.
+- The player paints continents/oceans, sculpts terrain, generates seeded worlds (seed, land %, style) with lakes, rivers, mountains, and blended biomes, and explores the same geography from orbit and close to the ground.
+- Long-term forms are God, bird, and walking animal, with saving and creative tools. Preserve the clear compact UI and the user's existing work.
+- Keep **generator 1 locked** (`project/src/v1.mjs`, golden tests) so v1 files remain bit-compatible; generator 2 changes that alter saved-world appearance require a new generator/version and migration.
 
-## Actual baseline
+## Actual baseline (v0.2.0)
 
-`project/` is canonical. It is vanilla JavaScript ES modules, with Three.js **0.160.1**, a tiny Node HTTP server, and nine Node world-model tests. It is not yet TypeScript/Vite/React or an Unreal project. The old Unreal and larger-radius proposals in `references/Original-Planning-Document.md` are historical and superseded.
+`project/` is canonical: vanilla ES modules + module workers, Three.js 0.160.1, tiny Node HTTP server, 5 test files (**48 tests**, currently passing). `src/` holds `core`, `v1`, `grid`, `gen2`, `world`, `terrain-core`, `terrain-material`, `terrain.worker`, `terrain`, `game`. Implemented: format v2 saves with baked grid + legacy v1 migration + corrupt-save backup toast; generator 2 (n=128 grid, calibrated land fraction 0.05–0.9 contract / 10–80% UI, continents/archipelago/highlands, erosion, hydrology, lakes/rivers, climate + continuous biomes + per-fragment colour shader, density trees); generator controls (`#seed`, `#random-seed`, `#land`, `#style`, Generate with loading overlay, Blank ocean); 8 brushes with great-circle interpolation, single 0.05 biome threshold and sea-relative targets in gen2; worker terrain/tree engine with deterministic quadtree plan, analytic normals, pending→active swap, dirty-cap reuse, bounded fallback; terrain-first picking; unclamped FPS HUD; undo/redo (35); import/export 2.5 MB limit; CDP browser QA harness (`tools/browser/`, `tools/qa/`).
 
-Implemented: ocean canvas; seeded globe terrain; land, ocean, raise, lower, forest, grass, desert, and snow brushes; sea and sun controls; orbit camera; height-following free survey; deterministic nearby conifers; undo/redo; one manual browser-local save; JSON import/export.
+Recorded evidence: 48 unit tests pass, example checker passes, browser playthrough **39/39** on headless Chrome with **SwiftShader software WebGL** (not a hardware benchmark). No named-GPU performance run or manual human session yet.
 
-Pending: bird and animal bodies/controllers, physical collision, workers, autosave/recovery, world slots/bookmarks/player-position persistence, coherent rivers, caves, ecosystems, and desktop packaging. Read the known-issues register; code-level tests do not prove rendered terrain or performance.
+## Still pending
+
+Bird and walking-animal bodies/controllers; physical collision/ground clearance (LP-03); polar heading (LP-10); LOD/tree pop polish (LP-11); atmosphere polish (LP-12); context-loss recovery and touch/pinch input (LP-13); autosave/multi-slot/backup restore/slot management; dynamic hydrology from paint; runtime weather/erosion; caves; distant canopy proxies; desktop packaging. World generation still bakes synchronously on main thread behind the overlay. Grid resolution (≈1.56 km at n=128) limits lake/river detail. v2 standalone HTML (`prototype/Living_Planet_Rebuilt.html`, `Living_Planet_Offline.html`) was regenerated 2026-12-15 and smoke-checked in headless Chrome: over HTTP it boots with 4 workers and no console errors; direct `file://` renders via main-thread fallback (0 healthy workers). `MANIFEST.json` remains edition 1 until deliberately refreshed.
 
 ## Start work
 
-1. Verify package integrity with `node tools/verify-handoff.mjs` from the handoff root.
-2. Enter `project/`; install using the bundled archive:
-
+1. From the repository root (Node may not be on PATH; here it is `C:\Users\sal\.unsloth\node\node.exe`, v24.18.0):
    ```sh
+   cd project
    npm install --offline --ignore-scripts --no-save --package-lock=false --no-audit --no-fund ../vendor/three-0.160.1.tgz
-   npm test
+   node --test tests/*.test.mjs
    npm start
    ```
+2. Run `node tools/browser/smoke.mjs` and `node tools/qa/worldgen-playthrough.mjs` (and `node tools/check-examples.mjs`). Inspect actual rendering on named hardware, exercise Generate/seed/land/style/Random/Blank ocean, paint fast/slow, undo/redo, sea/sun, Explore forest, save/reload, legacy v1 load/import, export/import, corrupt-save recovery, mobile layout. Record browser, hardware, screenshots, console errors, and real frame times.
+3. Preserve/export any user save before changes. Separate confirmed defects from static risks. Keep generator 1 golden tests and v1 migration intact.
+4. Rebuild v2 standalone HTML (`node tools/build-standalone.mjs --mode=cdn` and `--mode=offline`) whenever source changes. The edition-2 builds were smoke-checked over HTTP (4 workers) and `file://` (main-thread fallback); a full standalone playthrough is still useful. `MANIFEST.json` was refreshed for handoff edition 2 / game 0.2.0 / 2026-12-15; update the historical v1 schema prose only if desired.
+5. Prioritize: hardening persistence (import grid-decode error boundary, backup restore/autosave/slots), hardware verification/performance tuning, collision/ground-clearance and LOD polish, then bird flight and walking-animal journey. Make focused improvements to existing source, not a fresh scaffold. Do not silently upgrade Three.js or alter generator semantics without compatibility tests.
+6. Return the working build, exact changes, evidence of testing, and material remaining limitations. Distinguish features coded from features verified and measured.
 
-3. Open the local game, inspect actual rendering, and exercise generate, paint, rotate, zoom, survey, undo/redo, save/reload, and import/export. Record browser, hardware, settings, screenshots, console errors, and real frame times.
-4. Preserve/export any user save before changes. Separate confirmed defects from static risks. Prioritize terrain/camera safety, responsive editing, stable tree identity, and reliable saving.
-5. Follow `docs/11-DEVELOPMENT-ROADMAP.md` and the extension contracts. Make focused improvements to the existing source rather than replacing the project with a fresh scaffold. Do not silently upgrade Three.js or alter the generator without testing save compatibility.
-6. Regenerate distributable HTML with the included build utility after source changes. Keep original artifacts as historical references; do not edit only the combined HTML and let the source drift.
-7. Return the working build, exact changes, evidence of testing, and material remaining limitations. Distinguish features coded from features visually verified and measured.
-
-The first full gameplay milestone remains: **paint an island, raise a forested ridge, choose it from orbit, fly down, land and walk, change something, save, restart, and revisit the identical place.** Extend the current prototype toward that outcome.
+The first full gameplay milestone remains: **paint an island (or generate a world), raise a forested ridge, choose it from orbit, fly down, land and walk, change something, save, restart, and revisit the identical place.**

@@ -20,6 +20,6 @@ async function walk(dir){
   }
 }
 await walk(root);files.sort((a,b)=>a.path.localeCompare(b.path,'en'));
-const manifest={formatVersion:1,project:'Living Planet',gameBaselineVersion:'0.1.0',handoffEdition:1,preparedDate:'2026-12-05',hashAlgorithm:'sha256',scope:'All listed package files; MANIFEST.json excludes itself. Installed dependencies and Git metadata are excluded.',files};
+const manifest={formatVersion:2,project:'Living Planet',gameBaselineVersion:'0.2.0',handoffEdition:2,preparedDate:'2026-12-15',hashAlgorithm:'sha256',scope:'All listed package files; MANIFEST.json excludes itself. Installed dependencies, Git metadata and temporary QA artifacts are excluded.',files};
 await writeFile(path.join(root,'MANIFEST.json'),JSON.stringify(manifest,null,2)+'\n');
 console.log(JSON.stringify({files:files.length,bytes:files.reduce((n,f)=>n+f.bytes,0),manifest:'MANIFEST.json'},null,2));

@@ -48,3 +48,79 @@ The nine tests cover the radius and sampled ocean canvas, land/height/biome/ocea
 ## First validation required from the next agent
 
 Run the source with the supplied dependency on named hardware. Record blank/generated/edited globe views, close forest, and the complete paint → survey → save/export → restart → import flow. Test patch and face boundaries, poles, the editing reset path, picking at the limb, and the weakest biome strokes. Measure unclamped frame times and memory. Validate browser file operations and the offline HTML separately. Use the provided acceptance matrix and report actual outcomes.
+
+---
+
+# World generation v2 verification (2026-12-15)
+
+**Scope:** Checks run in this workspace on the `feat/world-generation-v2` working tree after implementing format v2, generator 2, generator 1 compatibility, worker terrain/tree pipeline, generator UI, and QA tooling. Node is not on `PATH` here: `C:\Users\sal\.unsloth\node\node.exe` **v24.18.0** was used. Chrome was headless via `tools/browser/cdp.mjs` with **SwiftShader software WebGL** (`--enable-unsafe-swiftshader --use-angle=swiftshader`).
+
+## Unit tests (CPU, no Three.js/GPU)
+
+Command from `project/`: `node --test tests/*.test.mjs` (Node v24.18.0).
+
+**Result: 5 test files, 48 tests, 48 passed, 0 failed** (observed twice during documentation, including after the terrain-material/normals/worker-tree changes). Counts by file:
+
+| File | Tests | Main coverage |
+|---|---:|---|
+| `world.test.mjs` | 10 | Radius/blank gen2 world, painting, locality, seed determinism, face/LOD sample agreement, projection inverse, save/round-trip terrain/tree identity, invalid save rejection, generated-world round-trip |
+| `gen2.test.mjs` | 11 | Land-fraction targets across styles/seeds, determinism/variation, spatial stroke index exactness (60 strokes), 1,600-stroke timing/correctness, single biome threshold + replacement, sea-relative Land/Ocean targets, normalized imported directions, lakes/rivers rendering & tree exclusion, smooth inland-water reconstruction, gen2 tree determinism/density/water exclusion, default-128 timing + payload size |
+| `grid.test.mjs` | 9 | Constants/addressing, neighbour table symmetry/distinct slots, duplicate sync, seam/corner sampling continuity, land calibration, determinism/variation, hydrology presence/levels/range, u16q encode/decode + rejection, default-128 budget/stats |
+| `terrain.test.mjs` | 15 | Tile layout (33×33 + 128-vertex skirt = 1217 vertices, 6912 indices), descriptors/roots, local positions, skirts, winding, analytic normals, gen2 attributes, gen2 shader injection, determinism/clone safety, tree-patch data, tile bounds/dirty caps, module `node --check`, TerrainManager validation |
+| `v1-golden.test.mjs` | 3 | Exact v1 field/colour/tree golden output (generated seeds 17/2026, painted fixture, blank+strokes), v1→v2 canonical migration, blank v1 golden through `validateWorld` |
+
+Observed test console timings (local Node, not browser hardware; tests assert generous ceilings): default 128 grid generation ~275–390 ms and serialized payload ~520 KB (assert <5 s, <700 KB); indexed compile/sampling fast (printed e.g. `indexed compile 2.6 ms, 500 samples 2.4 ms`; assertions <1500 ms / <500 ms). An earlier transient regression during concurrent terrain-engine edits (readiness-dependent close-range survey selection churn causing the playthrough to time out at "survey terrain settled" and starve trees) was fixed by the deterministic quadtree plan; subsequent runs passed.
+
+## Example worlds
+
+Command from repo root: `node tools/check-examples.mjs`.
+
+**Result: passed** for all 3 fixtures through `validateWorld`, JSON round-trip and sampled determinism:
+- `blank-ocean.planet.json` (v1 → v2 generator 1, seed 13428, 0 dabs, 142 bytes)
+- `generated-world.planet.json` (v2 generator 2, seed 17, generated, continents 38%, grid `n=128 u16q`, 0 dabs, 532,877 bytes)
+- `painted-island.planet.json` (v1 → v2 generator 1, seed 44, 5 dabs, 1,012 bytes)
+
+## Browser playthrough (headless Chrome, SwiftShader software WebGL)
+
+Command from repo root: `node tools/qa/worldgen-playthrough.mjs`. Environment: Windows, Chrome headless, CDP harness, 1280×800 viewport (mobile step 390×780), fresh temporary profile, server `project/server.mjs` on a loopback port, 4 worker slots (`hardwareConcurrency−1` clamped 1–4).
+
+**Result (latest observed run on the frozen v2 source): SUMMARY 39 passed, 0 failed.** Earlier runs before the shader/normals/tree-worker follow-up and before the invalid-seed check also passed (38/38). Checks covered:
+
+- **A. Fresh boot:** canonical v2 blank world (version 2, generator 2, generated false, seed 13428, 0 strokes); terrain visible with workers (`{tiles:111, workers:4, fallback:false}` in the latest run); no boot console errors.
+- **B. Generate seed 17, continents, 38%:** baked grid settings (`landFraction 0.38`, `style continents`, `grid.n 128`, `encoding u16q`); sampled weighted land share **0.380** (within 0.31–0.45); biomes include forest/grass/ocean/lake (also desert/savanna/tundra/snow/shore); max height **4557 m**; `#world-state` shows `Generated terrain · seed 17 · 38% land` and 0 edits.
+- **C. Zoom:** zero blank frames to that point (77 frames, minTiles 105, maxTiles 420).
+- **D. Paint:** slow drag committed 11 interpolated dabs; undo enabled/unsaved; single-step fast drag added 3 dabs (11→14); Ctrl+Z/Ctrl+Shift+Z and Undo/Redo buttons restored dab counts.
+- **E. Sea level:** +200 m applied and displayed (`200 m`).
+- **F. Explore forest:** forest found at h=283 m; orbit centered; Alt-click entered survey; holding W moved the camera (128–200 m across runs); after descending with Q and looking down, tree patches built by workers appeared at forest-floor clearance (**41,193–42,919 trees**, 420 visible tiles across recent runs; earlier 11,266 trees with the prior selection cap).
+- **G. Variations & no-blank monitor:** seed 42 archipelago 60% → land share **0.602** with lakes; seed 2026 highlands 30% → **0.300**; Random updated world seed/field keeping style/land; an out-of-range typed seed (`999999999999`) generated a valid random seed and synced the field; RAF monitor recorded **0 zero-tile frames**, minTiles 105, maxTiles 420 across 420–427 frames in recent runs (across edits/generations/zooms).
+- **H. Save/reload:** Save wrote `living-planet-world-v2` with name `QA Realm`, status `Saved locally`; reload restored name, seed, generated flag, identical `grid.elevation`, and stroke count.
+- **I. Legacy v1 load:** preloaded `living-planet-world-v1` with `painted-island`; loaded as canonical v2 generator 1, grid null, 5 strokes; terrain visible; sample has 6 keys (no `water`).
+- **J. Import/undo:** generated v2 file seed 99 / highlands / grid 64 imported; invalid file (`version:99`) rejected with toast `Unsupported or damaged planet file.` and world preserved at seed 99; legacy v1 file imported as generator 1; Undo restored seed 99.
+- **K. Export:** download `Imported-Test.planet.json` (135,550 bytes for n=64 fixture) parsed and passed `validateWorld`, seed 99/grid 64.
+- **L. Corrupt-save recovery:** invalid JSON in `living-planet-world-v2` copied verbatim to `living-planet-world-v2-backup`; fresh blank world booted; toast `The saved world could not be read. A backup copy was kept.`
+- **M. Responsive layout:** at 390×780 Tools toggle visible and clicking collapsed the panel; screenshot captured.
+- **Errors:** zero console/page errors across the whole session.
+
+**Artifacts:** screenshots `00-blank.png`, `01-seed17.png`, `02-seed17-zoom.png`, `03-painted.png`, `04-sea200.png`, `05-survey.png`, `06-survey-forest.png`, `07-archipelago.png`, `08-highlands.png`, `09-reloaded.png`, `10-legacy-painted.png`, `11-imported.png`, `12-mobile.png`, plus `report.json` and imported/exported fixtures, written to `C:\Users\sal\AppData\Local\Temp\opencode\lp-qa\playthrough\`. These are temporary QA artifacts outside the repository.
+
+**Screenshot/visual note:** screenshots were inspected during the session. Early views (before the terrain engineer's final shader/normals pass) showed blocky per-vertex colouring; the final material uses per-fragment colour and analytic normals as documented in `docs/05-RENDERING-AND-CAMERAS.md`. Automated brightness checks in `smoke.mjs` exist; the final documentation pass did not complete a human art review on hardware.
+
+## Standalone HTML smoke (ad-hoc, headless Chrome)
+
+Regenerated files present in `prototype/` (2026-12-15): `Living_Planet_Rebuilt.html` (CDN mode, 256,629 bytes) and `Living_Planet_Offline.html` (offline mode with embedded Three.js, 1,673,681 bytes). A temporary CDP smoke script loaded each in headless Chrome (SwiftShader, 1280×800) and waited for `#loading` hidden, `window.planetDebug` and visible tiles:
+
+| File / access | Result |
+|---|---|
+| `Living_Planet_Rebuilt.html` via `file://` | v2 blank world boots; terrain tiles visible (`tiles: 51`, `pending: 68` at sample time); **`workers: 0`, `fallback: true`**; no console errors |
+| `Living_Planet_Offline.html` via `file://` | v2 blank world boots; terrain tiles visible (`tiles: 45`); **`workers: 0`, `fallback: true`**; no console errors |
+| `Living_Planet_Rebuilt.html` served over HTTP (temp loopback server) | v2 blank world boots; `tiles: 111`, `cache: 146`, **`workers: 4`, `fallback: false`, `pending: 0`, `resolved: true`** after settling; no console errors |
+| `Living_Planet_Offline.html` served over HTTP (temp loopback server) | Same healthy state: `tiles: 111`, `workers: 4`, `fallback: false`, `pending: 0`, `resolved: true`, no console errors |
+
+The Blob-URL module worker did not become healthy under `file://` in this headless environment; the bounded main-thread fallback still produced terrain. No full playthrough was run on the standalone files, and real browsers/`file://` localStorage behavior were not exhaustively tested. Documented in `docs/09-KNOWN-ISSUES.md` LP-14.
+
+## Other checks / not run
+
+- `tools/browser/smoke.mjs` and `--new-ui` were exercised during harness development (see `tools/browser/README.md`); the final verification pass centered on the full playthrough above.
+- **Not run / not verified in this pass:** named-GPU hardware browser session, manual human playthrough, frame-time/memory/VRAM benchmarking, real-device touch/performance, automatic WebGL context-loss recovery, full standalone playthrough, desktop packaging, physics/collision. `MANIFEST.json` was refreshed for handoff edition 2 (game 0.2.0, 2026-12-15) and `tools/verify-handoff.mjs` passes against it.
+- **Evidence limits:** the automated playthrough uses headless Chrome with SwiftShader software WebGL. It establishes module/worker loading, DOM control wiring, WebGL rendering presence, storage, file import/export, mobile layout, and the absence of whole-terrain blank frames in the monitored animation frames for that environment. It does **not** establish hardware frame rate, visual quality, or long-session stability. The design/implementation notes in `docs/09-KNOWN-ISSUES.md` list remaining limits (grid resolution ≈1.56 km, static hydrology, synchronous world bake, LP-03 collision, LP-10 polar heading, LP-11 LOD/tree pops, LP-12 atmosphere, LP-13 context loss/touch, single save slot without autosave/restore UI).
+- **Final counts:** 5 unit-test files / 48 tests passing; `tools/qa/worldgen-playthrough.mjs` has 39 checks (39 passed in the final run on the frozen source); `MANIFEST.json` refreshed for handoff edition 2 and verified.

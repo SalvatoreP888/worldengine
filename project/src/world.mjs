@@ -1,40 +1,178 @@
-// The renderer never owns the world. All queries use this versioned spherical field.
-export const RADIUS = 100000;
-export const VERSION = 1;
-export const TAU = 2*Math.PI;
-export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-export const mix=(a,b,t)=>a+(b-a)*t;
-export const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
-export const unit=(x,y,z)=>{const l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l]};
-export const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-export function hash(x,y,z,seed=0){let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1274126177)^Math.imul(seed|0,1597334677);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296;}
-export function noise(x,y,z,seed){const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z);const a=smooth(x-i),b=smooth(y-j),c=smooth(z-k);return mix(mix(mix(hash(i,j,k,seed),hash(i+1,j,k,seed),a),mix(hash(i,j+1,k,seed),hash(i+1,j+1,k,seed),a),b),mix(mix(hash(i,j,k+1,seed),hash(i+1,j,k+1,seed),a),mix(hash(i,j+1,k+1,seed),hash(i+1,j+1,k+1,seed),a),b),c)*2-1;}
-export function fbm(d,f,seed,n=4){let v=0,a=.54;for(let i=0;i<n;i++){v+=a*noise(d[0]*f,d[1]*f,d[2]*f,seed+i*1013);f*=2.07;a*=.5;}return v;}
-export const TOOLS=['land','ocean','raise','lower','forest','grass','desert','snow'];
-export const BIOMES=['forest','grass','desert','snow'];
-export function newWorld(seed=13428,generated=false){return {version:VERSION,radius:RADIUS,name:'Untitled world',seed:seed>>>0,generated,sea:0,strokes:[]};}
-export function makeStroke(tool,direction,radius,strength){const d=unit(...direction);return {tool,d,r:clamp(radius,300,55000),s:clamp(strength,.05,1)};}
-export function compileWorld(world){return {...world,strokes:world.strokes.map(s=>({...s,edge:Math.cos(s.r/RADIUS)}))};}
-export function field(world,d){const seed=world.seed;const continent=fbm(d,2.65,seed,5);const rolling=fbm(d,15,seed+48,4);const ridge=Math.pow(1-Math.abs(fbm(d,9,seed+216,4)),3)*Math.max(0,fbm(d,4.6,seed+11,3)+.22);let h=world.generated?(continent+.035)*3800+rolling*350+ridge*1900:-680+rolling*100;
- const rough=fbm(d,410,seed+608,3)*19+fbm(d,3200,seed+718,2)*2.8;let override=null,weight=0;
- for(const s of world.strokes){const edge=s.edge??Math.cos(s.r/RADIUS),v=dot(d,s.d);if(v<=edge)continue;const a=smooth((v-edge)/(1-edge))*s.s;
-  if(s.tool==='land')h=mix(h,Math.max(h,360+rolling*420+ridge*1250),a);
-  else if(s.tool==='ocean')h=mix(h,Math.min(h,-420+rolling*85),a);
-  else if(s.tool==='raise')h+=a*850;
-  else if(s.tool==='lower')h-=a*850;
-  else if(a>.2){override=s.tool;weight=a;}
- }
- h=clamp(h+rough,-4200,6200);const temperature=1-Math.abs(d[1])*.88-Math.max(h,0)/4600+fbm(d,5,seed+34,3)*.16;const moisture=fbm(d,6.4,seed+990,4)+.12;
- let biome=h<world.sea?'ocean':h-world.sea<28?'shore':temperature<.18?'snow':moisture<-.12&&temperature>.46?'desert':moisture>.025?'forest':'grass';
- if(override&&h>world.sea+28&&weight>.22)biome=override;
- return {h, surface:Math.max(h,world.sea),biome,temperature,moisture,rough};}
-export function faceDirection(face,u,v){switch(face){case 0:return unit(1,v,-u);case 1:return unit(-1,v,u);case 2:return unit(u,1,-v);case 3:return unit(u,-1,v);case 4:return unit(u,v,1);case 5:return unit(-u,v,-1);default:throw Error('face');}}
-export function faceUV(face,d){const [x,y,z]=d;switch(face){case 0:return x>0?[-z/x,y/x]:null;case 1:return x<0?[z/-x,y/-x]:null;case 2:return y>0?[x/y,-z/y]:null;case 3:return y<0?[x/-y,z/-y]:null;case 4:return z>0?[x/z,y/z]:null;case 5:return z<0?[-x/-z,y/-z]:null;}}
-export function tileBounds(level,x,y){let size=2/(2**level);return [x*size-1,y*size-1,size];}
-export function validateWorld(input){if(!input||input.version!==VERSION||input.radius!==RADIUS||!Number.isInteger(input.seed)||input.seed<0||input.seed>4294967295||typeof input.generated!=='boolean'||!Number.isFinite(input.sea)||Math.abs(input.sea)>2000||!Array.isArray(input.strokes)||input.strokes.length>1600)throw Error('Unsupported or damaged planet file.');const strokes=input.strokes.map(s=>{if(!s||!TOOLS.includes(s.tool)||!Array.isArray(s.d)||s.d.length!==3||!s.d.every(Number.isFinite)||Math.hypot(...s.d)<.9||Math.hypot(...s.d)>1.1||!Number.isFinite(s.r)||s.r<300||s.r>55000||!Number.isFinite(s.s)||s.s<.05||s.s>1)throw Error('Invalid terrain stroke.');return {tool:s.tool,d:[...s.d],r:s.r,s:s.s};});return {version:VERSION,radius:RADIUS,seed:input.seed,generated:input.generated,sea:input.sea,name:typeof input.name==='string'?input.name.slice(0,80):'Untitled world',strokes};}
-const srgb=n=>{n/=255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;};
-const rgb=(r,g,b)=>[srgb(r),srgb(g),srgb(b)];
-const palette={deep:rgb(10,36,57),mid:rgb(17,73,101),shallow:rgb(38,127,132),sand:rgb(182,158,106),forest:rgb(38,82,43),grass:rgb(105,144,72),desert:rgb(191,142,77),snow:rgb(210,226,231),rock:rgb(113,109,101)};
-export function terrainColor(f,world,d){const depth=world.sea-f.h;let c;if(depth>0){let q=clamp(depth/800,0,1);let low=q<.35?palette.shallow:palette.mid,high=q<.35?palette.mid:palette.deep,t=q<.35?q/.35:(q-.35)/.65;c=low.map((n,i)=>mix(n,high[i],t));}else {c=[...(f.biome==='shore'?palette.sand:palette[f.biome]??palette.grass)];const rock=clamp((f.h-1100)/1800,0,.86);if(f.biome!=='snow')c=c.map((n,i)=>mix(n,palette.rock[i],rock));if(f.h>2300)c=c.map((n,i)=>mix(n,palette.snow[i],smooth((f.h-2300)/1500)));}const detail=1+fbm(d,80,world.seed+309,3)*.35+f.rough*.003;return c.map(n=>clamp(n*detail,0,1));}
-// A fixed global cell lattice gives trees the same identity at every camera LOD.
-export function treeAt(world,face,x,y,grid=16384){const seed=world.seed;const a=hash(x,y,face,seed+101),b=hash(x,y,face,seed+102);const d=faceDirection(face,-1+2*(x+.1+.8*a)/grid,-1+2*(y+.1+.8*b)/grid);const f=field(world,d);if(f.biome!=='forest'||f.h<world.sea+35||hash(x,y,face,seed+103)>.76)return null;return {id:`${face}:${x}:${y}`,d,h:f.h,size:3.5+hash(x,y,face,seed+104)*7,shade:hash(x,y,face,seed+105)};}
+// Public world facade. Renderer never owns geography: every view queries this versioned field.
+// Generator 1 is the preserved v1 recipe (src/v1.mjs); generator 2 is the grid + detail engine (src/gen2.mjs).
+import * as v1 from './v1.mjs';
+import {
+  RADIUS, VERSION, GENERATOR, TAU, clamp, mix, smooth, unit, dot, hash, noise, fbm,
+  faceDirection, faceUV, tileBounds, faceIndex, normalizeDirection, base64ToBytes
+} from './core.mjs';
+import { STYLES as GRID_STYLES, GRID_N, encodeGrid, decodeGrid, generateGrid } from './grid.mjs';
+import { fieldV2, terrainColorV2, treeAtV2, treeDensity, buildStrokeIndex } from './gen2.mjs';
+
+export {
+  RADIUS, VERSION, GENERATOR, TAU, clamp, mix, smooth, unit, dot, hash, noise, fbm,
+  faceDirection, faceUV, tileBounds, faceIndex
+};
+export const TOOLS = ['land', 'ocean', 'raise', 'lower', 'forest', 'grass', 'desert', 'snow'];
+export const BIOMES = ['forest', 'grass', 'desert', 'snow', 'tundra', 'savanna'];
+export const STYLES = [...GRID_STYLES];
+export const DEFAULT_SETTINGS = { landFraction: 0.38, style: 'continents' };
+export const MAX_STROKES = 1600;
+export const MAX_SEED = 4294967295;
+
+const copySettings = s => ({ landFraction: s.landFraction, style: s.style });
+const defaultSettings = () => ({ ...DEFAULT_SETTINGS });
+
+export function normalizeSettings(settings) {
+  const src = settings && typeof settings === 'object' ? settings : {};
+  const landFraction = Number.isFinite(src.landFraction) ? clamp(src.landFraction, 0.05, 0.9) : DEFAULT_SETTINGS.landFraction;
+  const style = STYLES.includes(src.style) ? src.style : DEFAULT_SETTINGS.style;
+  return { landFraction, style };
+}
+
+export function makeStroke(tool, direction, radius, strength) {
+  const d = unit(...direction);
+  return { tool, d, r: clamp(radius, 300, 55000), s: clamp(strength, .05, 1) };
+}
+
+export function generateWorld(seed = 13428, settings = {}, options = {}) {
+  const s = normalizeSettings(settings);
+  const s32 = (Number(seed) >>> 0);
+  const n = Number.isFinite(options.gridN) ? clamp(Math.round(options.gridN), 16, 192) : GRID_N;
+  const g = generateGrid(s32, s, { n });
+  const grid = encodeGrid({ n: g.n, elev: g.elevation, water: g.water });
+  return {
+    version: VERSION, generator: 2, radius: RADIUS, name: options.name ?? 'Untitled world',
+    seed: s32, generated: true, sea: 0, settings: s, grid, strokes: []
+  };
+}
+
+export function newWorld(seed = 13428, generated = false, options = {}) {
+  const generator = options.generator ?? GENERATOR;
+  const s32 = (Number(seed) >>> 0);
+  if (generator === 1) {
+    return {
+      version: VERSION, generator: 1, radius: RADIUS, name: options.name ?? 'Untitled world',
+      seed: s32, generated: !!generated, sea: 0, settings: defaultSettings(), grid: null, strokes: []
+    };
+  }
+  if (generated) return generateWorld(s32, options.settings ?? {}, { gridN: options.gridN, name: options.name });
+  return {
+    version: VERSION, generator: 2, radius: RADIUS, name: options.name ?? 'Untitled world',
+    seed: s32, generated: false, sea: 0, settings: normalizeSettings(options.settings), grid: null, strokes: []
+  };
+}
+
+// Compiled grids are decoded once per serialized grid object and shared across stroke edits.
+const decodedGridCache = new WeakMap();
+
+function decodedGrid(encoded) {
+  if (!encoded) return null;
+  let decoded = decodedGridCache.get(encoded);
+  if (!decoded) {
+    decoded = decodeGrid(encoded);
+    decodedGridCache.set(encoded, decoded);
+  }
+  return decoded;
+}
+
+export function compileWorld(world) {
+  const generator = world.generator ?? 1;
+  if (generator === 1) {
+    const legacy = v1.compileWorld({
+      ...world,
+      strokes: world.strokes.map(s => ({ tool: s.tool, d: [...s.d], r: s.r, s: s.s }))
+    });
+    return {
+      ...legacy, version: world.version ?? 1, generator: 1, settings: defaultSettings(), grid: null,
+      _compiled: true
+    };
+  }
+  const strokes = world.strokes.map(s => {
+    const c = { tool: s.tool, d: [...s.d], r: s.r, s: s.s };
+    c.edge = Math.cos(c.r / RADIUS);
+    return c;
+  });
+  return {
+    ...world, version: world.version ?? VERSION, generator: 2, settings: normalizeSettings(world.settings),
+    grid: world.grid ?? null, strokes, _grid: decodedGrid(world.grid), _strokeBuckets: buildStrokeIndex(strokes), _compiled: true
+  };
+}
+
+export function field(compiled, d) {
+  if ((compiled.generator ?? 1) === 1) return v1.field(compiled, d);
+  return fieldV2(compiled, d);
+}
+
+export function terrainColor(sample, compiled, d) {
+  if ((compiled.generator ?? 1) === 1) return v1.terrainColor(sample, compiled, d);
+  return terrainColorV2(sample, compiled, d);
+}
+
+export function treeAt(compiled, face, x, y, grid = 16384) {
+  if ((compiled.generator ?? 1) === 1) return v1.treeAt(compiled, face, x, y, grid);
+  return treeAtV2(compiled, face, x, y, grid);
+}
+
+export { treeDensity };
+
+function validGrid(encoded) {
+  if (!encoded || typeof encoded !== 'object') throw Error('Unsupported or damaged planet file.');
+  const { n, encoding, scale, offset, elevation, water } = encoded;
+  if (!Number.isInteger(n) || n < 16 || n > 192 || encoding !== 'u16q' || scale !== 0.25 || offset !== -4200) {
+    throw Error('Unsupported or damaged planet file.');
+  }
+  if (typeof elevation !== 'string' || typeof water !== 'string') throw Error('Unsupported or damaged planet file.');
+  const expectedBytes = 6 * (n + 1) * (n + 1) * 2;
+  const b64 = /^[A-Za-z0-9+/]*={0,2}$/;
+  if (!b64.test(elevation) || !b64.test(water)) throw Error('Unsupported or damaged planet file.');
+  let eb, wb;
+  try { eb = base64ToBytes(elevation); wb = base64ToBytes(water); } catch { throw Error('Unsupported or damaged planet file.'); }
+  if (eb.length !== expectedBytes || wb.length !== expectedBytes) throw Error('Unsupported or damaged planet file.');
+  // Elevation code 65535 is the water "none" sentinel and is never valid terrain;
+  // reject it here so a malformed grid fails validation rather than grid decoding later.
+  for (let i = 0; i < eb.length; i += 2) {
+    if ((eb[i] | (eb[i + 1] << 8)) === 65535) throw Error('Unsupported or damaged planet file.');
+  }
+  return { n, encoding: 'u16q', scale: 0.25, offset: -4200, elevation, water };
+}
+
+export function validateWorld(input) {
+  if (!input || typeof input !== 'object') throw Error('Unsupported or damaged planet file.');
+  const ver = input.version;
+  if (ver !== 1 && ver !== 2) throw Error('Unsupported or damaged planet file.');
+  if (input.radius !== RADIUS || !Number.isInteger(input.seed) || input.seed < 0 || input.seed > 4294967295 ||
+    typeof input.generated !== 'boolean' || !Number.isFinite(input.sea) || Math.abs(input.sea) > 2000 ||
+    !Array.isArray(input.strokes) || input.strokes.length > MAX_STROKES) {
+    throw Error('Unsupported or damaged planet file.');
+  }
+
+  let generator = 1, settings = defaultSettings(), grid = null;
+  if (ver === 2) {
+    generator = input.generator;
+    if (generator !== 1 && generator !== 2) throw Error('Unsupported or damaged planet file.');
+    const st = input.settings;
+    if (!st || typeof st !== 'object' || !Number.isFinite(st.landFraction) || st.landFraction < 0.05 || st.landFraction > 0.9 || !STYLES.includes(st.style)) {
+      throw Error('Unsupported or damaged planet file.');
+    }
+    settings = copySettings(st);
+    if (generator === 2 && input.generated) grid = validGrid(input.grid);
+    else if (input.grid != null) throw Error('Unsupported or damaged planet file.');
+  }
+
+  const strokes = input.strokes.map(s => {
+    if (!s || !TOOLS.includes(s.tool) || !Array.isArray(s.d) || s.d.length !== 3 || !s.d.every(Number.isFinite)) {
+      throw Error('Invalid terrain stroke.');
+    }
+    const len = Math.hypot(...s.d);
+    if (len < 0.9 || len > 1.1 || !Number.isFinite(s.r) || s.r < 300 || s.r > 55000 || !Number.isFinite(s.s) || s.s < .05 || s.s > 1) {
+      throw Error('Invalid terrain stroke.');
+    }
+    return { tool: s.tool, d: normalizeDirection(s.d), r: s.r, s: s.s };
+  });
+
+  return {
+    version: VERSION, generator, radius: RADIUS,
+    name: typeof input.name === 'string' ? input.name.slice(0, 80) : 'Untitled world',
+    seed: input.seed, generated: input.generated, sea: input.sea, settings, grid, strokes
+  };
+}

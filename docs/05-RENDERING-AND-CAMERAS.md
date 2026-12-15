@@ -1,285 +1,238 @@
-# Rendering, terrain detail, cameras, and input — v0.1
+# Rendering, terrain engine, cameras, and input — v0.2.0
 
-This document maps the actual behavior of [project/src/game.mjs](../project/src/game.mjs). It is a continuation guide, not a claim that the prototype has completed visual, collision, or performance verification. The pure terrain function is documented separately in [World generation](04-WORLD-GENERATION.md).
+This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`, `terrain.worker.mjs`, `terrain.mjs`, and `game.mjs`. Pure world generation is documented in [04-WORLD-GENERATION.md](04-WORLD-GENERATION.md). Browser QA evidence is in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
 
 ## 1. Renderer and scene composition
 
-| Component | Current configuration |
+| Component | Configuration |
 |---|---|
-| Renderer | `THREE.WebGLRenderer`, antialiasing requested, high-performance power preference |
+| Renderer | `THREE.WebGLRenderer`, antialias, high-performance preference |
 | Pixel ratio | `min(devicePixelRatio or 1, 1.6)` |
-| Output | sRGB output, ACES filmic tone mapping, exposure 1.2 |
-| Camera | Perspective, 49° vertical FOV, far plane 3,500,000 m |
-| Ground material | Vertex-colored `MeshStandardMaterial`, roughness 0.96, metalness 0 |
-| Ambient light | Hemisphere light, sky `0xbad6f5`, ground `0x354f46`, intensity 1.4 |
-| Sun | Directional light `0xffeac3`, intensity 2.6 |
-| Atmosphere | Additive transparent sphere with a view-angle limb shader |
-| Stars | 2,300 seeded points on a distant sphere, 1.3-pixel point size |
-| Brush ring | 96-segment line loop, transparent, depth test disabled |
+| Output | sRGB color space, ACES filmic tone mapping, exposure 1.2 |
+| Camera | Perspective, 49° vertical FOV, near 0.7 m (0.12 m in survey below 120 m), far 3,500,000 m |
+| Generator 1 terrain material | Shared `MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 })` — legacy vertex colours |
+| Generator 2 terrain material | Fresh `MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0 })` per revision, patched by `createGen2Material(sea)` with a per-fragment colour shader and `uSea` uniform |
+| Ambient light | Hemisphere light sky `0xbad6f5`, ground `0x354f46`, intensity 1.4 |
+| Sun | Directional light `0xffeac3`, intensity 2.6; slider rotates azimuth via `(sin a×10000, 6800, cos a×10000)` |
+| Atmosphere | Additive transparent sphere radius 102,350 m with view-angle limb shader |
+| Stars | 2,300 seeded points on a distant sphere, 1.3 px, opacity 0.65 |
+| Brush ring | 96-segment line loop, depth test disabled, lifted above sampled surface |
 
-There is no WebGPU renderer, post-processing chain, cloud system, texture atlas, shadow-map configuration, separate water material, or glTF asset pipeline in this version. Stylized trees use built-in geometries.
+There is no WebGPU renderer, post-processing chain, cloud system, shadow map, texture/GLTF pipeline, or separate physical sky. Trees use built-in cylinder/cone geometry. A caller-supplied `material` option to `TerrainManager` overrides both terrain materials.
 
-The sun slider places the directional light at `(sin(a)×10000, 6800, cos(a)×10000)` around the unchanged target. It rotates azimuth while retaining a fixed Y component. It does not store a planetary clock or simulate seasons.
-
-**Source:** [game.mjs](../project/src/game.mjs), scene initialization, `setSun`.
+**Source:** `game.mjs` scene setup, `setSun`; `terrain.mjs` constructor and `_materialForWorld`; `terrain-material.mjs`.
 
 ## 2. Terrain tile representation
 
-The six roots each represent one cube face. A tile descriptor contains:
+A tile descriptor has the same shape as v0.1 plus worker-friendly `center`:
 
 ```text
-{ f, l, x, y, u, v, size, d, id, center, width }
+{ f, l, x, y, u, v, size, d, id, center: {x,y,z}, width }
 ```
 
-- `f`: face index.
-- `l`: refinement level.
-- `x,y`: integer tile index at that level.
-- `u,v,size`: cube-face footprint from `tileBounds()`.
-- `d`: normalized direction through the tile center.
-- `id`: `face/level/x/y` cache key.
-- `center`: `d×RADIUS`, a reference point for local geometry.
-- `width`: `size×RADIUS`, a nominal plane-space width used as an LOD heuristic.
+- `f` face 0–5, `l` level, `x,y` tile index, `u,v,size` face footprint from `tileBounds(level,x,y)`, `d` centre direction, `id` `face/level/x/y`, `center = d×RADIUS`, `width = size×RADIUS` (nominal plane width for LOD scoring).
 
-The width is not an exact geodesic edge length. Refinement levels and tile identities are presentation choices; they are not the permanent tree-cell coordinates or saved paint records.
+`buildTileData(compiled, tile)` (pure, no Three.js) returns typed arrays:
 
-### Mesh construction
+- **Geometry layout:** `TILE_N = 32` → 33×33 = 1089 top samples, 32×32×2 = 2048 top triangles (6144 indices); 128 skirt vertices (perimeter of 32 cells per side) lowered by `depth = clamp(width×0.055, 1, 350)` m giving 128 skirt triangles (768 indices). Total **1217 vertices, 6912 indices** (2304 triangles). At level 15, nominal tile width is ≈6.10 m and sample spacing ≈0.19 m. Perimeter walk order: top row, right column, bottom row reversed, left column reversed. Winding: top `(a, b, c)` and `(b, e, c)` with `a = y·33 + x`, `b = a+1`, `c = a+33`, `e = c+1`; skirt quads `(perimeter[i], base+i, perimeter[j])` etc. Positions are local to `tile.center`: `d×(RADIUS + sample.surface) − center`. The layout/winding/skirt rules are the same as v0.1 with the sample grid raised from 20 to 32 quads per edge for smoother silhouettes and more detail per tile.
+- **Vertex colours:** `colors` always contains `terrainColor(sample, compiled, d)` per vertex (generator 1 legacy palette or generator 2 `terrainColorV2`); skirt vertices use 0.8× the perimeter colour. Generator 2's shader ignores these colours but they remain for compatibility/fallback.
+- **Analytic normals (new):** for each top vertex, two extra `field()` samples are taken at `faceDirection(f, uu + normalStep, vv)` and `faceDirection(f, uu, vv + normalStep)` with `normalStep = (size / TILE_N) × 0.35` in face coordinates. The normalized cross product of the two surface-tangent vectors gives the normal, flipped to point outward (`dot(normal, d) >= 0`), with the radial direction as a degenerate fallback. Because the parameter step is in cube-face coordinates, normals are continuous across tile edges and cube-face edges and do not depend on neighbouring tile LODs. Skirt vertices copy their perimeter vertex's normal. This costs two extra field evaluations per vertex (three total).
+- **Generator 2 colour attributes (new):** six per-vertex float arrays over all 1217 vertices (skirts copy perimeter values):
+  - `aH = sample.h`
+  - `aWater = sample.water` (water surface level; sea level on dry land above sea)
+  - `aTemp = sample.temperature`
+  - `aMoist = sample.moisture`
+  - `aDensity = treeDensity(seed, d)`
+  - `aDetail = 1 + fbm(d, 80, seed + 309, 3)×0.35 + sample.rough×0.003`
 
-`N = 20` means 20×20 surface quads, using 21×21 = 441 height/color samples per tile. Each sample derives its direction from the tile's cube coordinates and queries the shared `field()`.
+  These feed the per-fragment gen2 shader so coastlines, biome blends, and water edges are smooth across triangles instead of interpolating final RGB per vertex.
+- **Result:** `{ positions, colors, indices, normals }` plus the six attributes for generator-2 worlds. The terrain worker transfers all buffers.
 
-The vertex position is:
+Skirts remain a visual gap-hiding measure; there is no geomorphing, hysteresis, neighbour-level balancing, or collider generation.
 
-```text
-direction×(RADIUS + sample.surface) − tile.center
-```
+**Source:** `terrain-core.mjs` `TILE_N`, `tileDesc`, `rootTiles`, `buildTileData`.
 
-There are 800 top-surface triangles. A perimeter of 80 vertices is duplicated downward to form skirts, adding 160 triangles and 80 vertices. A complete tile therefore has 521 vertices and 960 triangles before any renderer-side processing. The indexed geometry computes normals and a bounding sphere after construction.
+## 3. Generator 2 fragment-shader material (`terrain-material.mjs`)
 
-Skirt depth is `clamp(tile.width×0.055, 1, 350)` meters. Their vertex colors are darkened to 80% of the associated top-edge color.
+`createGen2Material(sea)` creates a `MeshStandardMaterial` named `LivingPlanetGen2Terrain` and hooks `onBeforeCompile`:
 
-The skirts are a visual gap-covering measure. There is no cross-tile neighbor-level balancing, explicit crack-free stitching, geomorphing, synchronized edge normals, or physics collider generation. These remain important future validation and implementation work.
+- **Vertex shader:** after `#include <common>` declares six attributes (`aH`, `aWater`, `aTemp`, `aMoist`, `aDensity`, `aDetail`); after `#include <begin_vertex>` copies them to varyings (`vLpH`, `vLpWater`, `vLpTemp`, `vLpMoist`, `vLpDensity`, `vLpDetail`).
+- **Fragment shader:** after `#include <common>` adds `uniform float uSea`, the varyings, and palette constants embedded at module load from `PALETTE` in `gen2.mjs` (so CPU palette and GPU palette cannot drift). It defines `lpSmooth`, `lpWaterColor`, and `lpColor` implementing the same recipes as `terrainColorV2` (ocean shoal/shallow/mid/deep by depth, freshwater lake/river tint, `landWeights` normalized blend, forest tone from density, sand shore fringe, rock blend gated by snow share, high snow blend). It also blends land and water colour with an anti-aliased shoreline band:
 
-**Source:** [game.mjs](../project/src/game.mjs), `tileDesc`, `meshFor`.
+  ```glsl
+  float wm = lpSmooth(clamp((depth + 0.6) / 1.2, 0.0, 1.0));
+  vec3 col = mix(landCol, waterCol, wm) * vLpDetail;
+  ```
 
-## 3. Quadtree selection and cache
+- `#include <color_fragment>` is replaced with `diffuseColor.rgb *= lpColor();`.
+- The shader chunks are found by canonical Three.js include tokens; creation throws if a required token is missing (would indicate a Three.js version mismatch).
+- `customProgramCacheKey = () => 'lp-gen2-material'`; `userData.lpSea = sea`.
+- Each revision owns its material (so `uSea` matches that world); swapping/discarding a revision disposes owned gen2 materials. The legacy generator-1 material is shared and disposed with the manager.
+- The shader ignores the geometry `color` attribute; it relies on the six attributes and normals. Missing include tokens or partial generator-2 attribute sets are treated as errors (manager payload validation falls back/worker fails if malformed).
 
-Current constants are:
+**Tests:** `terrain.test.mjs` checks that generator-2 tiles carry all six attributes across top and skirt vertices and that the material source injects the attributes, uniform, and palette tokens.
+
+## 4. TerrainManager worker pipeline
+
+Constructor options: `{ group, material?, createWorker?, onSwap?, workerCount? }`. Default workers = `clamp(hardwareConcurrency − 1, 1, 4)`; `workerCount` is clamped 0–16. Default worker creation: if `globalThis.__LP_WORKER_SOURCE__` is a non-empty string (set by the standalone HTML builder), it creates a Blob URL module worker from that embedded source; otherwise it loads `new Worker(new URL('./terrain.worker.mjs', import.meta.url), { type: 'module' })`.
+
+### Worker protocol
+
+Main → worker:
+
+- `{ type: 'world', revision, world }` — compile and remember a serialisable world (no `_` keys; strokes reduced to `{tool,d,r,s}`). Older revisions ignored (`revision < currentRevision`); older compiled worlds are released.
+- `{ type: 'build', revision, id, tile }` — build one tile (descriptor fields above). Requests for an older/unknown revision are ignored or reported as errors; stale revisions never apply.
+- `{ type: 'trees', revision, id, tile }` — evaluate one 16×16 level-10 tree patch; `tile.l` must be 10.
+
+Worker → main:
+
+- `{ type: 'ready', revision }`
+- `{ type: 'tile', revision, id, positions, colors, indices, normals, center, width, f, l, x, y, aH?, aWater?, aTemp?, aMoist?, aDensity?, aDetail? }` with all buffers transferred.
+- `{ type: 'trees', revision, id, trees }` where each tree is `{ d:[x,y,z], h, size, shade }`.
+- `{ type: 'error', revision, id, message }` on invalid requests/descriptors or exceptions.
+
+The worker compiles its own `compileWorld(world)` copy (including grid decode; generator 2 grids are decoded from the base64 once per revision). It imports `world.mjs`/`terrain-core.mjs`; those modules import no Three.js/DOM. In Node tests the worker and manager modules pass `node --check`.
+
+### Revision swap and dirty caps
+
+- `setWorld(compiled, { dirtyCaps } = {})` increments the revision sequence. Active terrain is never cleared or hidden. Older pending revisions are discarded (shared active geometries kept); unfinished active tiles are abandoned. Workers receive the new `world` message; busy slots are reset and stale job results/messages are rejected by `(kind, revision, id, descriptor)` checks and payload validation (positions/colors length `1217×3 = 3651`, indices `6912`, optional normals `1217×3`, and all-or-none gen2 attributes length `1217`).
+- **Full rebuild** when `dirtyCaps` is null/omitted/empty, when there is no active revision, or for non-paint world changes. Six roots are always requested (pending revision needs all six ready).
+- **Dirty-cap reuse:** when active exists and `dirtyCaps = [{ d, r }, …]` is non-empty, every ready active tile whose conservative spherical bounds do not intersect any cap is copied into the pending revision as ready, reusing the same `BufferGeometry` object (never duplicated/disposed while shared). `tilesIntersectCaps(tile, caps)` computes tile centre direction and angular radius from its four corners (+1e-6 rad margin) and checks `angle(center, capDir) <= tileAngularRadius + cap.r/RADIUS + 1e-9` via cosine. Tiles intersecting a cap are rebuilt. Roots are still "requested", but carried roots already exist as ready so no work is queued for them. Pruning checks the other revision's geometry references before disposing shared geometry.
+- **Atomic swap:** pending becomes active only when all six roots are ready and, if an active revision exists, the pending selection pass reports `resolved` (no missing roots and no pending coverage of split-worthy tiles). On swap, meshes are created for every ready pending tile, old active meshes/geometries owned materials are disposed (geometries carried into the new revision are kept), the new selection becomes visible, and `onSwap(revision)` fires. `resolved` resets false so the new active selection is re-evaluated at the fast cadence.
+- **Request scheduling:** each selection pass builds the deterministic plan (see §5), adds every plan node to `required`, queues all missing plan tiles immediately (workers sort coarse level first, then nearest eye, then stable id), and cancels queued/main entries not in `required`. Tile results for tiles outside `required` are integrated into cache but do not mark selection dirty. Tile jobs take priority over tree jobs.
+- **Fallback:** if a worker fails, its in-flight job is returned to the main queue; if no workers remain, all queued work (tiles and tree requests) moves to main. `_processMainQueue` builds at most 2 tiles per `update`, stopping after the first if 6 ms elapsed, using `buildTileData` + the same payload/geometry path and pending→active swap rule. `fallback` in stats is true when no workers are healthy or main-thread tile builds are queued/running. If Web Workers are unavailable at construction, slots are empty and everything uses this fallback.
+- **Stats (`terrain.stats`):** `{ visible, cache, pending, resolved, workers, revision, fallback, queued, inFlight }`.
+  - `visible` = active visible meshes; `cache` = active + pending tile-entry counts; `workers` = healthy slots; `inFlight` = busy workers; `queued` = queued/main unfinished entries of the build state.
+  - `pending` = unfinished entries (queued/main/building) of pending-or-active state, forced to at least 1 while a pending revision exists or while an orbit-mode selection is scheduled.
+  - `resolved` = active exists, no pending revision, active's last request-driven selection had every plan node ready (`state.resolved = !planPending`), selection is not dirty, and no unfinished builds remain. `game.mjs` exposes `stats.resolved` in `planetDebug.stats()` and tree requests wait for `pending === 0 && resolved`.
+
+### Disposal
+
+`dispose()` terminates workers, resolves outstanding tree requests with `trees: null`, removes meshes, and disposes owned geometries/materials and the legacy material if owned.
+
+**Source:** `terrain.mjs` `setWorld`, `update`, `_selectRevision`, `_runSelection`, `_onWorkerMessage`, `_dispatch`, `_dispatchTreeJobs`, `_processMainQueue`, `_maybeSwap`, `_swap`, `_prune`, `requestTreePatch`, `stats`, `dispose`; `terrain.worker.mjs`; `terrain-core.mjs` `tilesIntersectCaps`.
+
+## 5. Quadtree plan, scoring, and limits
 
 | Constant | Value | Meaning |
 |---|---:|---|
-| `N` | 20 | Quads per tile edge |
-| `MAX_LEVEL` | 15 | Maximum refinement depth |
-| `MAX_CACHE` | 420 | Desired cached mesh count before pruning |
-| `MAX_VISIBLE` | 300 | Refinement guard based on already selected leaves |
-| Selection interval | 180 ms | Minimum interval between selection passes |
-| Split threshold | 0.39 | Nominal tile width divided by adjusted camera distance |
-| Generation count | 4 | Maximum queued tile builds attempted per frame |
-| Generation elapsed check | 10 ms | Stop after a completed build if this threshold is exceeded |
+| `TILE_N` | 32 | Quads per tile edge (33×33 samples; 1217 vertices incl. skirt) |
+| `MAX_LEVEL` | 15 | Maximum refinement depth (nominal tile width ≈ 6.10 m, sample spacing ≈ 0.19 m) |
+| `MAX_VISIBLE` | 420 | Maximum visible leaf count in the ideal plan |
+| `MAX_CACHE` | 700 | Pruning target per revision (active and pending pruned separately) |
+| `SELECT_INTERVAL_MS` | 180 ms | Minimum interval between selection passes (settled orbit) |
+| `SELECT_FAST_INTERVAL_MS` | 50 ms | Interval for survey mode, camera changes, or unresolved pending/active coverage |
+| `SPLIT_THRESHOLD` | 0.26 | Nominal tile width / adjusted camera distance needed to split |
+| `HORIZON_GAP` | 0.12 | Angular allowance past the horizon heuristic |
+| `ANGULAR_SCALE` | 0.9 | Multiplier on cube-face tile `size` for horizon gate |
+| `CAMERA_EPSILON` | 1e-3 m | Eye movement below this does not dirty selection |
 
-At level 15, the nominal tile width is `200000/32768 ≈ 6.104 m`, giving nominal sample spacing of approximately 0.305 m. The actual selected detail depends on camera location, visibility heuristics, cache availability, and the refinement budget. This is a theoretical finest patch scale, not a promise of that detail over the whole sphere.
+### Deterministic ideal plan (`_buildPlan`)
 
-### Split decision
+Selection no longer depends on which tiles happen to be cached or ready. Each selection pass builds a deterministic quadtree plan from the camera and world alone:
 
-`selectTiles()` traverses roots in face order and children in Y-major, X-minor order. For each candidate:
+1. Each candidate tile is evaluated with `_evaluatePlanTile`: `front = dot(eyeDir, tile.d)`, `horizon = RADIUS / max(RADIUS+1, eyeR)`, `angular = size×0.9`; a tile can be split only if `l < MAX_LEVEL` and `front > horizon − angular − 0.12`.
+2. In survey mode with `front > 0.999`, it also samples `field(compiled, tile.d).surface` and uses the smaller of the base-centre distance and the distance to the height-adjusted centre.
+3. `score = tile.width / actualDist`; the tile wants splitting when `score > 0.26`.
+4. Starting from the six roots (6 leaves), the plan repeatedly splits the highest-score wanted leaf (id tie-break) — removing one leaf and adding four children, i.e. +3 leaves — while `leafCount + 3 <= MAX_VISIBLE` (420). This spends the leaf budget on the largest on-screen tiles. When the natural tree fits the budget (typical orbit view), it matches the v0.1 recursive selection; at low altitude the budget prioritizes nearby/large tiles instead of depth-first traversal order.
+5. A plan has at most 420 leaves and at most `(420 − 6)/3 = 138` internal nodes → ≤ 558 entries. `MAX_CACHE = 700` provides headroom for in-flight/old tiles so active plan dependencies are not evicted.
 
-1. Find its base-center distance to the camera.
-2. Compute `front = dot(tileDirection, cameraDirection)`.
-3. Compute a horizon heuristic `RADIUS / max(RADIUS+1, cameraRadius)` and angular allowance `tile.size×0.9`.
-4. In survey mode and very close in angular direction (`front > 0.999`), also sample terrain height at the tile center to improve the distance estimate above mountains.
-5. Use the smaller base-center or adjusted-center distance for the LOD score.
-6. Split only when below max level, within the rough leaf budget, near the visible hemisphere, and score exceeds 0.39.
+### Display and readiness (`_selectRevision`)
 
-When a split is desired, all four children are requested. The parent remains visible until all four exist in the cache. When ready, traversal descends into those children.
+- Every node of the plan (visible leaves, ancestors, and requested children) is added to `state.required`; in request mode missing plan tiles are queued immediately so workers stay busy without waiting one selection interval per level. Plan tiles outside `required` are cancelled from queued/main queues.
+- Traversal visits roots in face order: if a split node's four children are all ready, it descends into them; otherwise its ready parent stays visible as fallback. If a child is permanently `failed`, the parent remains visible.
+- `planPending` is true while any plan node is not ready/`failed`; `state.resolved = !planPending`. `pending`/`resolved` in stats combine this with pending revision/selection-dirty/unfinished-build state.
+- `_integrateTile` only marks selection dirty if the completed tile is in `state.required` (stale in-flight work does not trigger extra passes).
+- Pruning never evicts `visibleSet`, `state.required`, roots (`l <= 0`), or non-ready entries; non-required cached tiles are evicted oldest-`lastUsed` first above `MAX_CACHE`, disposing geometry unless shared with the other revision. `MAX_CACHE` is therefore a target rather than an absolute cap when the required plan plus in-flight tiles exceed it, but the plan bound (≤558 entries) leaves deliberate headroom.
 
-The horizon test controls refinement; it does not remove every back-side coarse tile from the selected list. Three.js mesh culling and depth rendering still participate. Parent-to-children transition is a discrete replacement rather than a morph.
+The horizon test gates refinement, not back-face removal; back faces keep coarse representatives and Three.js culling participates. Swap refreshes the pending selection from ready tiles only (`_selectRevision(pending, false, false, _buildPlan())`), so a swapped revision always shows at least its six roots and any ready refined plan tiles.
 
-### Queue behavior
+**Source:** `terrain.mjs` constants, `_evaluatePlanTile`, `_buildPlan`, `_selectRevision`, `_runSelection`, `_maybeSwap`, `_prune`.
 
-`ensure(tile, false)` places missing descriptors in `queued`. `ensure(tile, true)` builds immediately. `processTiles()` sorts queued candidates by distance to their base centers, builds at most four, and sets `dirty` so another selection can use the completed children.
+## 6. Camera-relative rendering
 
-The queue is cleared and rebuilt at each selection pass. This discards obsolete requests but is not asynchronous job cancellation: all mesh work occurs on the main thread. The elapsed-time check happens after each full tile, so a single expensive mesh may exceed the intended budget.
+`worldEye` is the canonical planet-centred camera position. Every frame `origin.copy(worldEye)`, the Three.js camera sits at `(0,0,0)`, and every active terrain mesh and tree group is positioned at `tile.center − origin` (or `group center − origin`). Local vertex buffers are unchanged. The atmosphere sphere is at `−origin`; stars and the directional light/target remain scene-fixed (the light direction vector is unchanged by origin shifts). Near plane becomes 0.12 m only in survey below 120 m height; far plane stays 3,500,000 m. There is no local physics frame/origin-shift event system yet.
 
-### Cache behavior
+**Source:** `game.mjs` `updateCamera`; `terrain.mjs` `_positionActive`, `_swap`.
 
-After selection, the code tries to prune cached nonvisible, nonroot, nonqueued tiles, oldest-use first. Cached parents can be reused when zooming away.
+## 7. Near-field vegetation renderer (worker tree patches)
 
-Treat both cache and visible counts as **soft limits**. Visible/queued/root meshes are exempt from eviction, so `MAX_CACHE` need not be a strict upper bound. The visible-count guard is checked during depth-first recursion and already queued siblings/roots can still be added, so `MAX_VISIBLE` is not a strict final leaf cap either.
+Permanent tree placement is defined by `treeAt()` in `world.mjs` (generator 2 uses `treeAtV2`: forest biome, above `sea + 35`, no inland water, `hash <= 0.85 × treeDensity(seed,d)`; generator 1 keeps its 0.76 rule and four-biome check).
 
-An edit currently invokes `resetTiles()`, disposes all tile geometries, clears queues and tree groups, immediately reconstructs the six roots, and resumes refinement. No regional dirty map exists.
+### Patch structure
 
-**Source:** [game.mjs](../project/src/game.mjs), `ensure`, `resetTiles`, `selectTiles`, `processTiles`.
+- Tree patches are level-10 cube-face tiles: 1024×1024 patches per face; each patch evaluates `TREE_CELLS = 16` candidates per axis (256 cells), matching the permanent per-face `TREE_GRID = 16384` lattice. `buildTreePatchData(compiled, tile)` iterates candidates in Y-major/X-minor order and returns `{ trees: [{ d:[x,y,z], h, size, shade }], count }` (no IDs needed for instancing; deterministic order preserves identity of positions/appearance).
+- Each populated patch renders as two `InstancedMesh` objects (trunks and crowns) in a `THREE.Group`; empty patches return zero trees and no group is created. Shared geometries: 5-sided unit cylinder trunk (radius .18/.28), 7-sided unit cone crown. Instance alignment: local Y to radial direction; trunk at `RADIUS + h + 0.24s` with scale `(.22s, .48s, .22s)`; crown at `RADIUS + h + 0.70s` with scale `(.35s, .80s, .35s)`; crown top ≈ `1.10s`; colour `setHSL(0.28 + shade×0.065, 0.30 + shade×0.16, 0.19 + shade×0.13)`. `size ∈ [3.5, 10.5)`.
+- No tree collider, animation, wind, species, impostors, or canopy LOD; distant forests are represented by the terrain forest colour, which now modulates by the same `treeDensity` field used for occupancy so colour and near-field density agree.
 
-## 4. Camera-relative rendering
+### Selection and worker requests
 
-`worldEye` stores the camera's canonical global meter position. Each frame, `origin` copies `worldEye` and the actual Three.js camera is placed at zero. The camera looks along the calculated forward direction with a radial/tangent-derived up vector.
+`updateTrees(now)` runs at most every `TREE_UPDATE_MS = 140 ms`:
 
-Each visible terrain mesh moves to `tile.center - origin`. Its local vertex buffer remains unchanged. Tree patch groups use the same translation, and the atmosphere's center is moved to `-origin`.
+- If `treesPending` (terrain revision not yet swapped), vegetation is hidden and count is 0.
+- Height above surface is `surveyHeight` in survey or `orbitAlt − field(...).surface` in orbit. If `h > TREE_MAX_CLEARANCE = 1300 m`, vegetation is hidden and the function returns (cached groups remain).
+- **Focus direction:** in orbit, straight down from the camera; in survey, biased toward the view direction: `down = −forward·normal`; if `down > 0.08`, `limit = 850 + clamp(surveyHeight, 0, 900)×0.55`, target = `eye + forward × min(limit×0.85, surveyHeight/down)`, normalized. This fills the view with trees ahead instead of only beneath the camera.
+- Candidate patches are gathered within ±1.04 face projection of the focus direction using a cell radius `ceil(limit / TREE_PATCH_WIDTH) + 2` with `TREE_PATCH_WIDTH = 195` (approximate level-10 patch width in metres), accepted when patch centre distance to focus centre `< limit + 140`, sorted nearest-first, and sliced to `TREE_PATCH_LIMIT = 200`.
+- Cached groups for patches no longer selected or from an older `treeRevision` are removed from the scene (instanced meshes disposed via `dispose?.()`).
+- **Requests:** only when terrain is settled (`terrain.stats.pending === 0` and `resolved !== false`), up to `TREE_REQUESTS_PER_UPDATE = 16` new patches are requested per update via `terrain.requestTreePatch(t)` (promise). Pending entries are tracked in `treeCache` and contribute 0 to `treeCount` until resolved.
+- `TerrainManager.requestTreePatch(tile)` validates a level-10 descriptor with integer `f,x,y`, returns a promise resolving `{ revision, trees }` or `{ revision, trees: null }` if superseded/disposed/unavailable. Tree jobs are posted to idle workers (`{ type:'trees', revision, id, tile }`) only after tile jobs are dispatched; if workers are unavailable/busy-failed, requests run on the main thread via `setTimeout(0)` using `buildTreePatchData`. `setWorld` resolves all outstanding requests with `trees: null`. Worker results are validated (`normalizeTreeList`) and matched to the slot's active job/revision/id; malformed results fail the worker and reschedule.
+- Callback checks `revision === treeRevision` and `result.revision === terrain.stats.revision`; valid non-empty lists build the instanced group immediately; failures delete the cache entry so a later update retries.
+- `clearTrees()` runs on world replacement and on terrain swap (`onSwap` sets `treesPending = false` first), incrementing `treeRevision` so stale promises are ignored. While `treesPending`, vegetation stays hidden.
+- `treeCount` is the sum of loaded non-pending patch counts; HUD shows `N trees` alongside tile count when vegetation is visible.
 
-This keeps local geometry relatively small while traversing a much larger world. It does not yet include a local physics frame, origin-shift event bus, or a complete audit of all future shaders and effects.
+Remaining limits: abrupt 1,300 m clearance cutoff and abrupt per-patch appearance (instanced groups appear when their worker result arrives); 200-patch selection cap; no cross-face tree continuity guarantees beyond deterministic lattice; total instance cost on low-end hardware is unmeasured.
 
-Stars remain centered in render space and do not follow `-origin`; they act as a distant sky background. The directional light and target also remain in the render scene, preserving their direction rather than representing a physical orbiting sun position.
+**Source:** `game.mjs` tree constants, `buildTreeGroup`, `treeFocusDirection`, `updateTrees`, `clearTrees`, `onTerrainSwap`; `terrain-core.mjs` `TREE_LEVEL`, `TREE_CELLS`, `TREE_GRID`, `buildTreePatchData`; `terrain.worker.mjs` `handleTrees`; `terrain.mjs` `requestTreePatch`, `_dispatchTreeJobs`, `_scheduleTreeOnMain`.
 
-The near plane becomes 0.12 m only when survey height is below 120 m; otherwise it is 0.7 m. The far plane remains 3,500,000 m. Precision and clipping need validation at every altitude.
+## 8. Atmosphere and background
 
-**Source:** [game.mjs](../project/src/game.mjs), `updateCamera`, terrain/tree scene positioning.
+Unchanged from v0.1: atmosphere sphere at 102,350 m, additive front-side rim shader with opacity `pow(1 − max(0, dot(n, eye)), 3.4) × 0.47`, visible only when altitude above base radius exceeds `RADIUS×0.035 = 3500 m`. In survey, `sky = clamp(1 − surveyHeight/17000, 0, 1)` lerps background from `#040911` to `#81aabf` by `sky×0.65` and dims stars by `(1 − sky)`. Mode/altitude transitions can still pop (LP-12).
 
-## 5. Near-field vegetation renderer
+## 9. God/orbit camera
 
-Permanent tree placement is defined by `treeAt()` in `world.mjs`. Rendering groups that placement into level-10 cube-face patches:
+Initial longitude 0.47 rad, latitude 0.25 rad, altitude 168,000 m; direction `(sin lon·cos lat, sin lat, cos lon·cos lat)`; camera at `d×(RADIUS + orbitAlt)` looking at the planet centre, up from `basis(d)`. Altitude clamps `max(110, sampledSurface + 45) … 510000`. Right/middle/Shift-left drag or Rotate tool changes lon by `−dx×0.005`, lat by `+dy×0.005` clamped inside ±π/2; wheel/± zoom multiplies altitude by `exp(clamp(delta,−220,220)×0.0015)` or 0.7/1.43. Orbit remains a centre-looking camera at all altitudes.
 
-- `TREE_LEVEL = 10`, so each face has 1,024×1,024 potential tree patches.
-- Each patch evaluates `TREE_CELLS = 16` candidates per axis: 256 candidates.
-- Thus the permanent per-face cell grid is `1024×16 = 16384`, matching `TREE_GRID`.
+## 10. Survey camera
 
-Each populated patch uses two `InstancedMesh` objects: one for trunks and one for crowns. Empty patches still have a group and count but no instanced geometry.
+Entering survey (Alt-click hit or Explore button) sets `normal` to the target/current direction, height 3,200 m above sampled surface, pitch −0.24, yaw 0.25, hides the panel, shows crosshair, and on narrow screens shows the movement pad. Movement uses tangent basis `{e,n}` from `basis(normal)`: heading = `n·cos yaw + e·sin yaw`, right = `e·cos yaw − n·sin yaw`; WASD/arrows combine and normalize; speed `(22 + 0.075×surveyHeight) × (Shift ? 5 : 1)` m/s; normal advances by `movement × speed × dt / RADIUS`. Q/E change height by `max(12, 0.8×surveyHeight)×dt`, clamped 3–60,000 m. Look drag changes yaw by `−dx×0.004`, pitch by `−dy×0.004` clamped ±1.45 rad. Camera origin = `normal × (RADIUS + field.surface + surveyHeight)`; it is a height-following free camera with no collision. Returning to God view derives orbit lon/lat from `normal` and sets orbit altitude `max(8000, surveyHeight + surface + 5000)`. Near the exact poles `basis()` falls back to fixed X, so heading continuity across poles is still unproven (LP-10).
 
-### Geometry and dimensions
+**Source:** `game.mjs` `basis`, `orbitDirection`, `setMode`, `updateCamera`, `treeFocusDirection`.
 
-The shared trunk is a five-sided unit-height cylinder with top radius 0.18 and bottom radius 0.28. The shared crown is a seven-sided unit-radius/unit-height cone. Instances align their local Y axis with the outward radial direction.
+## 11. Picking and brush feedback
 
-For scale parameter `s`:
+`getHit(e)` builds a ray from the pointer and camera, then:
 
-| Part | Center above sampled terrain | Instance scale |
-|---|---:|---|
-| Trunk | `0.24s` | `(0.22s, 0.48s, 0.22s)` |
-| Crown | `0.70s` | `(0.35s, 0.80s, 0.35s)` |
+1. Raycasts `terrain.visibleMeshes()` (active revision's visible meshes) first, updating their world matrices. If any hit exists, uses `hits[0].point + origin` normalized. Skirts are included in mesh raycasts.
+2. Only if there is no mesh hit does it intersect the analytic sphere of radius `RADIUS` and return the nearest positive front hit normalized.
 
-The crown top reaches approximately `1.10s`; the trunk bottom sits at the underlying field height. Crown color is a deterministic HSL variation from the saved world's seed and cell key.
+The base sphere no longer gates terrain picking (LP-06 fixed): elevated peaks and raised water surfaces beyond the base silhouette are pickable. Hidden/pending terrain is not pickable until swapped. The cursor ring samples 96 directions at `brushRadius/RADIUS`, follows `field.surface`, lifts by `max(12, orbitAlt×0.0008)`, disables depth test, and rebuilds geometry when shown/refreshed (every third frame while active). Pointer capture is attempted for drags; one global gesture; multi-touch authoring undefined.
 
-There is no tree collider, animation, wind deformation, species selection, impostor system, or canopy-mesh LOD. Distant forests are simply the terrain's forest biome color.
+**Source:** `game.mjs` `getHit`, `drawCursor`, pointer handlers.
 
-### Selection and visibility
+## 12. Input contract
 
-`updateTrees()` runs at most once per 160 ms. If the camera's height above the sampled surface exceeds 1,300 m, it hides the vegetation group and returns. Existing patches can remain cached while hidden.
-
-Below that threshold, selection uses a nominal radius:
-
-```text
-limit = 850 + clamp(height, 0, 900) × 0.55
-```
-
-Potential nearby patches are collected on face projections within ±1.04 of the face bounds, accepted by center distance `< limit + 140`, sorted nearest-first, and truncated to 75 patches. At most four new tree patches are constructed per update. Patches no longer selected are removed.
-
-This creates an abrupt altitude cutoff and a limited nearest-patch region. Cross-face continuity, appearance/disappearance, and total instance cost need visual testing. The 75-patch maximum corresponds to at most 19,200 candidate cells before biome/occupancy rejection, not a guaranteed visible tree count.
-
-**Source:** [game.mjs](../project/src/game.mjs), `treePatch`, `clearTrees`, `updateTrees`; [world.mjs](../project/src/world.mjs), `treeAt`.
-
-## 6. Atmosphere and background
-
-The atmosphere is a sphere at radius 102,350 m. Its fragment opacity is proportional to `(1 − max(0, dot(normal, eyeDirection)))^3.4`, producing a view-angle rim. It is additive, transparent, front-sided, and does not write depth.
-
-The sphere is visible only when altitude above the base radius exceeds `RADIUS×0.035 = 3500 m`. Close to the ground, a flat background-color interpolation provides the sky instead:
-
-```text
-sky = clamp(1 − surveyHeight/17000, 0, 1)
-background = lerp(darkSpace, blueGraySky, sky×0.65)
-starOpacity = 0.65×(1 − sky)
-```
-
-The close-range sky factor is applied only in survey mode. This is a stylized presentation approximation; it is not physically based atmospheric scattering, cloud occlusion, aerial perspective, or a seamless volumetric atmosphere model.
-
-**Source:** [game.mjs](../project/src/game.mjs), atmosphere shaders and `updateCamera`.
-
-## 7. God/orbit camera
-
-Initial longitude is 0.47 radians, latitude 0.25 radians, and altitude 168,000 m above the base sphere. The direction is:
-
-```text
-(sin(longitude)×cos(latitude),
- sin(latitude),
- cos(longitude)×cos(latitude))
-```
-
-The camera position is that direction times `RADIUS + orbitAlt`, and it looks directly toward the planet center. Its tangent-up vector comes from `basis(direction)`.
-
-Altitude is clamped to:
-
-```text
-minimum = max(110, sampledSurfaceHeight + 45)
-maximum = 510000
-```
-
-This provides a sampled clearance, not a tested mesh/physics collision response. Orbit mode remains a center-looking view even close to the ground.
-
-Right-, middle-, Shift-left-, or Rotate-tool dragging changes longitude by `−dx×0.005` and latitude by `+dy×0.005`. Latitude is limited just inside ±π/2. The Rotate / pan label does not mean an independent screen-space panning system exists.
-
-## 8. Survey camera
-
-Entering survey mode starts at 3,200 m above the sampled surface of the selected direction. Yaw resets to 0.25 radians and pitch to −0.24 radians. The creator panel hides and movement hints/crosshair appear.
-
-The camera is **height-following free exploration**, not a ballistic flying creature. Every frame it evaluates terrain/water height under the current radial direction and positions itself at that surface plus `surveyHeight`.
-
-Movement constructs local east/north tangent vectors from the radial normal. WASD/arrow input is combined, normalized to avoid faster diagonal movement, and advances the normal by:
-
-```text
-normal = normalize(normal + movementDirection × speed × dt / RADIUS)
-speed  = (22 + 0.075×surveyHeight) × boost
-boost  = 5 when Shift is held; otherwise 1
-```
-
-Speed is in approximately surface meters per second under this step approximation. It rises with altitude: at 3,200 m the nominal base speed is 262 m/s. The earlier illustrative 60 km/h bird speed is not the implemented survey speed.
-
-Q/E change height by `max(12, 0.8×surveyHeight)×dt`. Height is clamped to 3–60,000 m. Looking changes yaw by `−dx×0.004`, pitch by `−dy×0.004`, with pitch constrained to −1.45 through +1.45 radians. Forward direction combines heading and radial normal using cosine/sine of pitch.
-
-Changing pitch does not change WASD's tangent travel direction. The camera automatically rises/falls with sampled terrain to preserve requested clearance. It can pass through trees or other future obstacles because no collision system exists.
-
-Returning to God view copies the current direction into orbit latitude/longitude, then uses an altitude of at least 8,000 m and otherwise current survey clearance plus sampled surface height plus 5,000 m. It is a direct mode change; there is no animated ground-to-orbit transition.
-
-At the exact poles, `basis()` falls back to a fixed X direction when the cross product with global Y becomes nearly zero. This prevents a zero-length vector but does not guarantee smooth heading transport across poles. Validate polar travel before treating orientation as solved.
-
-**Source:** [game.mjs](../project/src/game.mjs), `basis`, `orbitDirection`, `setMode`, `updateCamera`.
-
-## 9. Picking and brush feedback
-
-Pointer coordinates are mapped to normalized device coordinates and raycast through the camera. `getHit()` first intersects a mathematical sphere of radius `RADIUS`. If there is no positive front hit, it immediately returns `null`. Otherwise it raycasts visible terrain meshes and substitutes the nearest mesh hit when available.
-
-This sphere-first gate has practical limits: elevated terrain projecting outside the base sphere's limb can be rejected before mesh raycasting, and water/terrain below the base radius is not represented by that analytic fallback. The mesh raycast also includes skirt geometry, because all selected tile triangles are eligible.
-
-The cursor ring samples 96 directions at angular radius `brushRadius/RADIUS`, follows `field(...).surface`, and is lifted by `max(12, orbitAlt×0.0008)` meters. It disables depth testing and uses a high render order, so it can remain visible through intervening geometry. The ring rebuild allocates a fresh geometry and disposes the previous one.
-
-An active paint gesture adds dabs and commits only on pointer release. Pointer cancellation discards uncommitted dabs. The code attempts pointer capture for consistent dragging; multi-touch gestures are not implemented.
-
-**Source:** [game.mjs](../project/src/game.mjs), `getHit`, `drawCursor`, pointer handlers.
-
-## 10. Input contract
-
-| Input | Current effect |
+| Input | Effect |
 |---|---|
-| Left drag in God view | Paint with the selected tool, unless Shift/Rotate is active |
-| Right/middle drag | Turn orbit camera; in survey mode, look |
-| Shift-left drag | Turn orbit camera |
+| Left drag in God view | Paint selected tool with great-circle interpolation; release commits one undo step with dirty caps; Shift/Rotate switches to camera drag |
+| Right/middle drag | Rotate orbit camera; in survey, look |
+| Shift-left drag | Rotate orbit camera |
 | Rotate / pan button | Toggle left-drag orbit rotation |
-| Alt-left click in God view | Pick a location and immediately enter survey there |
-| Explore button | Enter survey at the current orbit direction |
-| God view button | Return from survey to orbit |
-| Mouse wheel | Exponentially change orbit altitude or survey height |
-| `+` / `−` UI buttons | Multiply altitude by 0.7 / 1.43 |
-| WASD or arrow keys in survey | Tangent movement |
-| Q/E in survey | Descend/ascend |
-| Shift in survey | Five-times movement speed |
-| Ctrl/Cmd+S | Save the world locally |
-| Ctrl/Cmd+Z | Undo |
-| Ctrl/Cmd+Shift+Z | Redo |
-| On-screen directional pad | Adds/removes the corresponding movement keys on pointer events |
+| Alt-left click in God view | Pick point via terrain-first raycast and enter survey there |
+| Explore / God view buttons | Enter survey at current orbit direction / return to orbit |
+| Wheel, +, − | Exponential zoom change (orbit altitude or survey height) |
+| WASD / arrows in survey | Tangent movement |
+| Q / E in survey | Descend / ascend |
+| Shift in survey | 5× speed |
+| Ctrl/Cmd+S | Save local slot (even while inputs focused) |
+| Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z | Undo / redo (ignored in focused inputs) |
+| On-screen pad | Mirrors W/A/S/D/E/Q pointer events on narrow layouts |
 
-There is no implemented `1/2/3` mode switching, bracket brush resizing, Ctrl+Y redo, Esc pause, pointer lock, remapping interface, or controller support. Those appeared as proposals in planning, not as shipped controls.
+Generator controls (Seed, Random, Land %, Style, Generate, Blank ocean) are documented in [07-CONTROLS-AND-USER-FLOWS.md](07-CONTROLS-AND-USER-FLOWS.md). Keyboard input is ignored while INPUT/TEXTAREA/SELECT has focus except Ctrl/Cmd+S. Window blur clears keys and cancels an active gesture.
 
-Keyboard actions are ignored while an input/textarea/select is focused. Keyup clears active keys, and window blur clears the key set. Continuous movement is not globally paused simply because another interface control is being used.
+## 13. Performance and correctness notes for continuation
 
-Wheel deltas are clamped to ±220 and use factor `exp(delta×0.0015)`. World-camera near/far and input changes mark terrain selection dirty, but substantial terrain work still waits for the next selection/update.
-
-**Source:** [game.mjs](../project/src/game.mjs), `zoom`, pointer handlers, key handlers; [index.html](../project/index.html), control elements.
-
-## 11. Performance and correctness priorities for continuation
-
-The following are future tasks, not verified fixes:
-
-1. Establish an actual WebGL screenshot and interaction baseline on named hardware.
-2. Use unmodified frame timestamps for metrics; keep simulation clamping separate from FPS reporting.
-3. Measure sample, allocation, mesh-build, selection, and tree-build costs independently.
-4. Add worker generation and spatial edit indexing only after the current field remains reproducible in tests.
-5. Replace abrupt terrain and vegetation transitions with measured LOD strategies, including cross-face validation.
-6. Resolve continuous field versus visible triangle height before adding a walking avatar or physical landing.
-7. Introduce safe local collision and radial movement without assuming the height-following camera is a physical controller.
-8. Define context restoration and render-resource disposal for future scene reloads.
-
-Preserving the current prototype while documenting these limitations gives the next agent a concrete starting point and avoids treating architectural intentions as completed systems.
+1. Terrain meshing and tree-patch evaluation now run in workers; generator-2 world baking (`generateWorld`) still runs synchronously on the main thread behind the loading overlay.
+2. The analytic normal pass triples field sampling per tile vertex (one position + two normal samples) and gen2 adds `treeDensity` + detail `fbm` per vertex while the fragment shader evaluates biome weights per pixel. These are unbenchmarked on real GPUs; software WebGL QA timings are not a hardware benchmark.
+3. The deterministic plan removes readiness-dependent selection churn; `MAX_CACHE = 700` is sized above the plan bound (≤558 entries) plus transient work, while required/visible/root entries remain protected from eviction. Retain the `resolved`/`pending` diagnostics when tuning budgets or tile resolution.
+4. Replace discrete parent→child and tree-pop transitions only after measuring; add colliders and cross-LOD seam validation before a walking avatar.
+5. Context loss still shows a toast and requires refresh; no automatic WebGL resource restoration.

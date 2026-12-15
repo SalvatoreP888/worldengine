@@ -2,209 +2,252 @@
 
 ## 1. Evidence boundaries
 
-The original prototype contains nine Node tests of the world-data module. The parent agent reran them during handoff preparation using Node **24.22.3** and npm **11.19.1**, reporting **9 passed, 0 failed**. Treat the raw verification log included by the parent as the execution record; this document's author performed a separate static review and did not execute browser gameplay tests.
+- **CPU unit tests** (`project/tests/*.test.mjs`) run in Node without Three.js or a GPU and establish world/grid/gen2/terrain-core/v1-invariant behavior. They do not render WebGL.
+- **Browser QA harness** (`tools/browser/`, `tools/qa/`) drives real headless Chrome over the DevTools Protocol with **software WebGL (SwiftShader)**. It verifies module/worker loading, DOM controls, rendering presence, input, storage, file upload/download, and absence of blank terrain frames in that environment. It is not a hardware GPU benchmark or a manual human playthrough.
+- **Example checker** (`tools/check-examples.mjs`) validates the three fixtures through the runtime importer and CPU determinism; it is not a browser or JSON Schema validator.
+- **Baseline records** under `verification/` (edition 1) remain evidence of the v0.1 handoff checks; the appended v2 section records December 2026 runs.
 
-The earlier build reported a standalone dependency-error-screen test and JavaScript syntax checks, while actual 3D rendering was blocked by unavailable dependencies in that environment. The pinned Three.js package has now been recovered for this handoff. A recovered package is not a rendered-game test. Any later WebGL checks must be described by their actual scope and evidence.
+Observed in this workspace (see `verification/VERIFICATION-REPORT.md` for details and final numbers): Node v24.18.0, **48 passing unit tests in 5 files**, example checker passed, and the browser playthrough run on headless Chrome with SwiftShader. Re-run the commands yourself; counts may grow if follow-up tests are added.
 
-The user's positive prototype feedback should guide preservation of the experience. It supplies neither a named hardware benchmark nor an exhaustive acceptance record.
+## 2. Reproduce the checks
 
-## 2. Reproduce the baseline
+Node is not on `PATH` on this machine; use `C:\Users\sal\.unsloth\node\node.exe` (version 24.18.0). From `project/`:
 
-Work from `project/`, leaving `originals/` intact. Use the bundle's setup instructions for the local or offline dependency route. The original project has one runtime dependency, `three@0.160.1`, and no Vite/TypeScript build step.
-
-```bash
-cd project
-node --version
-npm --version
-npm test
-node --check src/world.mjs
-node --check src/game.mjs
-node --check server.mjs
-npm start
+```powershell
+& 'C:\Users\sal\.unsloth\node\node.exe' --test tests/*.test.mjs
+# equivalent when node is on PATH: npm test
 ```
 
-Install the dependency according to the handoff setup before the browser step. `npm test` does not itself need Three.js because it imports only `world.mjs`.
+From the repository root:
 
-The development server binds to loopback and normally uses port 5173. Open the URL it prints in a WebGL-capable desktop browser. Use a disposable test profile for destructive storage or corruption scenarios. Do not erase the user's existing browser save as a test setup shortcut.
+```powershell
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/check-examples.mjs
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/verify-handoff.mjs      # verifies the regenerated edition-2 MANIFEST.json
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs --new-ui
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/worldgen-playthrough.mjs
+```
 
-For every test session record:
+Syntax checks:
 
-- Date, package/source revision or SHA-256 manifest, and any local changes.
-- OS, browser and version, CPU, GPU, RAM, and graphics-driver information where available.
-- Viewport size, device-pixel ratio, browser zoom, and power mode.
-- Seed, `generated` flag, sea level, stroke count, and the exported fixture used.
-- Console errors/warnings and whether a screenshot, video, or performance trace exists.
-- Test ID, expected behavior, actual behavior, result, and unresolved limits.
+```powershell
+foreach ($f in 'core','v1','grid','gen2','world','terrain-core','terrain-material','terrain.worker','terrain','game') {
+  & 'C:\Users\sal\.unsloth\node\node.exe' --check "project/src/$f.mjs"
+}
+& 'C:\Users\sal\.unsloth\node\node.exe' --check project/server.mjs
+```
 
-## 3. What the nine existing tests prove
+Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\chrome.exe` (or `LP_CHROME`), `project/node_modules/three` installed, Node 24 built-ins. Default QA output: `C:\Users\sal\AppData\Local\Temp\opencode\lp-qa\`; playthrough screenshots/report in `…\playthrough\`. Each run uses a fresh temporary profile and spawns/kills its own server and Chrome.
 
-Source: [project/tests/world.test.mjs](../project/tests/world.test.mjs).
+## 3. Unit test inventory (5 files, 48 tests as of this writing)
 
-| Test name | Coverage | What it does not prove |
+### `project/tests/world.test.mjs` — 10 tests (generator-2 defaults unless stated)
+
+| Test | Coverage | Does not prove |
 |---|---|---|
-| `100 km radius and ocean-covered blank world` | Radius constant, calculated surface area, and sampled blank-ocean field | A rendered globe or complete exhaustive coverage |
-| `painting changes geography and can restore ocean` | Land, raise, forest, and ocean behavior at a chosen direction | DOM strokes, ray picking, brush preview, or mesh updates |
-| `paint stroke is localized on a sphere` | An opposite-side sample remains unchanged | Every boundary point or all brush sizes |
-| `seeded terrain deterministic and contains land and sea` | Matching canonical field results for the same seed across a sampled grid | GPU determinism, performance, or future generator compatibility |
-| `neighbor cube faces use the same global surface and agree at shared vertices` | Selected shared face-edge coordinates and field equality | Every cube edge/corner, normals, mesh winding, unequal-LOD cracks, or collision |
-| `coarse and fine tiles share exact common sample coordinates` | Matching samples for one parent/child arrangement | Smooth LOD transitions, worker ordering, or rendered triangle interpolation |
-| `face projection inverts the cube sphere` | Three interior coordinates on each face round-trip | Full boundary/pole input behavior |
-| `versioned save round trip keeps terrain and tree identity` | Serialization/validation preserves sampled geography and tree IDs | Browser storage, file picker/download behavior, camera persistence, or migrations |
-| `invalid or unsupported save rejected` | A wrong radius, wrong version, and one malformed stroke are rejected | Every validator branch, file-size handling, failure recovery, or normalized-direction semantics |
+| `100 km radius and ocean-covered blank world` | `RADIUS=100000`, `VERSION=2`, `GENERATOR=2`, blank field ocean/water=0, surface area | Rendering or exhaustive coverage |
+| `painting changes geography and can restore ocean` | Land, raise, forest, ocean at a direction in gen2 | DOM input, interpolation, meshes |
+| `paint stroke is localized on a sphere` | Opposite-side sample unchanged | Boundaries or all radii |
+| `seeded terrain deterministic and contains land and sea` | `newWorld(17,true,{gridN:48})` grid equality + field equality, land & sea present | Worker/GPU determinism |
+| `neighbor cube faces use the same global surface and agree at shared vertices` | Shared face-edge directions and fields agree (gen2 grid) | Normals, cracks, collision, every edge coordinate |
+| `coarse and fine tiles share exact common sample coordinates` | One parent/child coordinate overlap | LOD transitions/worker ordering |
+| `face projection inverts the cube sphere` | Three interior points per face | Poles/boundaries |
+| `versioned save round trip keeps terrain and tree identity` | Blank gen2 world with land+forest strokes round-trips through JSON/validate/compile; fields/treeAt equal | Browser storage, camera persistence, legacy migration |
+| `invalid or unsupported save rejected` | Wrong radius/version/generator/settings, bad stroke, missing/bad grid rejected | Every validator branch, base64/decode edge cases |
+| `generated world can be saved, validated and rebuilt identically` | `generateWorld(42, {landFraction:0.5, style:'archipelago'}, {gridN:32, name:'Isles'})` round-trips through JSON/validate; field, colour, and treeAt identical after recompile | Browser storage, camera persistence, legacy migration |
 
-Keep these tests. They validate useful invariants without requiring a GPU. Expand them only to cover concrete discovered risks; avoid tests that simply copy the implementation's current formula and call that correctness.
+### `project/tests/gen2.test.mjs` — 11 tests
 
-## 4. Browser acceptance matrix
-
-These are **tests to execute**, not claims that v0.1 passes them. `P1` and `P2` refer to the issues documented in [09-KNOWN-ISSUES.md](09-KNOWN-ISSUES.md).
-
-### A. Start and create
-
-| ID | Action | Required result / evidence |
-|---|---|---|
-| B01 | Start from a clean test origin and load the source project | Loading overlay disappears; globe and controls render; no uncaught errors. Capture a screenshot. |
-| B02 | Load the standalone with its dependency reachable | Same baseline controls and world behavior. Record CDN/origin differences; do not assume shared saves. |
-| B03 | Block the dependency in a disposable test | A readable startup failure appears, without a false success state or endless unlabeled spinner. |
-| B04 | Generate a seeded world, export it, restart, and import | Repeatable continent, mountain, and biome layout. Capture before/after at the same sampled locations. |
-| B05 | Select Blank ocean after edits, then Undo | Blank state appears; Undo restores the prior world definition. No permanent data loss. |
-
-### B. Painting and world manipulation
-
-| ID | Action | Required result / evidence |
-|---|---|---|
-| E01 | Paint land with a click and a drag | Terrain changes after release; one gesture corresponds to one undo action. The ring indicates the selected region. |
-| E02 | Paint across a face edge and near a cube corner | Geographic edit remains continuous. Record surface and shading seams separately. |
-| E03 | Use a small brush while dragging quickly | Check for gaps caused by missing intermediate dabs. File a targeted issue if visible. |
-| E04 | Use Raise/Lower repeatedly, then ocean paint | Elevation and wet/dry appearance change consistently with the canonical field. |
-| E05 | Paint forest, grass, desert, and snow on exposed land | Correct biome overrides appear; underwater or shoreline exclusion follows current rules. |
-| E06 | Test biome strength at 20%, 21%, 22%, 23%, and 85%, overlapping earlier paint | Document the current threshold behavior; validate a future fix against the chosen design contract. |
-| E07 | Move sea level through both extremes; undo and redo | Shorelines, tree eligibility, and height sampling update coherently. Save/export retains the selected value. |
-| E08 | Commit an edit immediately after an LOD selection; inspect recording frame-by-frame | No undesired whole-planet disappearance in the corrected implementation. Baseline behavior may expose LP-02. |
-| E09 | Paint a raised silhouette near the planet limb | Picking follows visible terrain, including parts beyond the base radius; verify LP-06. |
-| E10 | Reach the prototype dab limit in a generated fixture | Edit limit is clear; prior world remains usable, saveable, and undoable. No silent corruption. |
-
-### C. Camera, movement, and detail
-
-| ID | Action | Required result / evidence |
-|---|---|---|
-| C01 | Orbit by right-drag, Shift-drag, and Rotate tool; zoom by wheel and buttons | Predictable camera movement and no accidental paint during explicit rotation. |
-| C02 | Alt-click a land destination and use Explore at the current point | Survey opens at the intended geographic position, currently with the implementation's preset clearance. |
-| C03 | Move with WASD/arrows, adjust height with Q/E, and boost with Shift | Controls behave as documented; releasing keys or losing window focus stops continued input. |
-| C04 | Move through a region in both directions and return after leaving | Major terrain and stable vegetation placement agree at the same world addresses. |
-| C05 | Descend from orbit through high flight to 3–10 m over rugged terrain | Record LOD changes, hovering/intersection relative to triangles, and terrain readiness. Corrected implementation keeps safe visible clearance. |
-| C06 | Traverse each cube edge, corners, the opposite side, and both poles | No unintended camera roll/heading flip, cracks, or coordinate discontinuity. Use both low and high altitude. |
-| C07 | Switch Survey → God → Survey repeatedly | Mode labels, panels, pointer behavior, and location remain understandable. Document intentional altitude/heading resets. |
-| C08 | Descend through the tree visibility threshold and ascend again | Record tree popping and coverage. Stable IDs remain the same when the area is revisited. |
-| C09 | Inspect all six terrain faces with wireframe and normal-debug views in a temporary development build | Surface orientation and skirt faces are correct; do not globally reverse winding without evidence. |
-| C10 | Change sunlight, modes, and altitude across atmosphere thresholds | Record abrupt visual changes separately from geometry or coordinate bugs. Preserve readability. |
-
-### D. Save, restore, and recovery
-
-| ID | Action | Required result / evidence |
-|---|---|---|
-| S01 | Save a named edited world; reload the same origin | Current v1 world fields restore accurately. Record that camera, sun, and undo state are not part of v1. |
-| S02 | Export → retain the actual file → import into a fresh origin | Versioned terrain and biome changes are equivalent. The downloaded bytes parse and validate. |
-| S03 | Import wrong radius/version, malformed JSON, malformed strokes, and an over-size file | Useful error; current in-memory world is preserved; no partial replacement. |
-| S04 | Import direction vectors with norms 0.9, 0.95, 1, 1.05, and 1.1 | Document accepted values and actual brush effect; future validation fixes must enforce a clear invariant. |
-| S05 | Force local-storage write failure in a disposable profile | Failure is reported and in-memory world can still be exported. |
-| S06 | Put corrupt JSON in a disposable test slot and reload | Baseline silently falls back to blank; future recovery implementation must explain the failure and retain recoverable original bytes. |
-| S07 | Open two tabs on the same origin and save different worlds | Record last-writer behavior; future conflict handling must be deliberate. |
-| S08 | Edit, undo, redo, then export | Export contains the visible committed world; undo stack boundaries are respected. |
-
-### E. Browser lifecycle and layout
-
-| ID | Action | Required result / evidence |
-|---|---|---|
-| U01 | Focus the world-name field and sliders while in survey | Text/input controls own input; no unintended movement or world edit. |
-| U02 | Cancel a pointer gesture, leave/reenter the viewport, and lose focus mid-input | No stuck paint or motion. Repeat with a mouse, touch, and trackpad where supported. |
-| U03 | Resize at 1440×900, 1280×720, and a narrow portrait viewport | Controls remain reachable; the scene remains primary; overlays do not obscure essential actions. |
-| U04 | Use only keyboard where practical; inspect focus indicators and labels | Missing keyboard-accessible operations are explicitly tracked; focus does not disappear into the canvas. |
-| U05 | Trigger WebGL context loss in a test build/profile | Clear state and safe save/export instructions. Current code requires refresh; do not call this automatic recovery. |
-| U06 | Leave the tab in the background, return, then continue input | No unexpected jump or stuck input; timing and UI resume sensibly. |
-
-## 5. Performance measurement
-
-The current FPS HUD uses a clamped simulation interval and can conceal long stalls. Use browser performance tooling or a separate unclamped timing probe for evidence. Do not publish an FPS claim based only on that HUD.
-
-Use a fixed exported world and a repeatable route. Record at least:
-
-| Scenario | What to record |
+| Test | Coverage |
 |---|---|
-| Blank orbit | Startup time, steady frame time, draw calls, triangles, allocations |
-| Generated orbit and repeated rotation | Visible/cached tiles, queued work, frame spikes, memory stability |
-| Continuous descent to the forest | Tile/vegetation generation latency, LOD popping, GPU load |
-| Low survey movement through dense forest | Frame-time distribution, tree batches, near-surface clearance |
-| Paint/undo/redo after increasing stroke counts | Commit latency, maximum stall, blank-terrain interval, cache rebuild cost |
-| Long repeated route | RAM/VRAM trends, cache counts, object disposal behavior, periodic stalls |
-| Opposite hemisphere and pole route | Precision, orientation, lighting consistency, streaming stability |
+| `gen2 landFraction setting is honoured across styles and seeds` | Weighted land share within 0.055 of 0.25/0.5/0.7 targets across continents/archipelago/highlands, gridN 40 |
+| `gen2 generation is deterministic and varies by seed and style` | Deep-equal repeated generation; elevation differs by seed/style; mountains > 1200 m |
+| `spatial stroke index matches naive evaluation exactly` | 60 varied strokes (including 55 km and 300 m radii), 240 random samples + dab centres deep-equal with index disabled |
+| `1600 strokes stay fast with the stroke index and remain correct` | Compile/sample timing bounds and equality vs naive for max dabs |
+| `biome paint uses one consistent threshold and later eligible dabs replace earlier ones` | 20% works, 21% grass replaces forest, 5% ignored (strict > 0.05), 6% applies |
+| `land and ocean targets follow sea level in gen2` | Shifting sea by 400 m shifts land/ocean target by same amount |
+| `imported near-unit directions are normalized while unit vectors stay bit-identical` | `[0,0,0.95]` → `[0,0,1]`; `[0.6,0.8,0]` untouched; tiny brush centre works |
+| `generated worlds contain inland lakes/rivers rendered as water and excluded from trees` | Grid 64 sample: water cells above sea have biome lake/shore, surface=water, blue-ish colour; at least one lake/river |
+| `inland water reconstruction meets the shore smoothly inside each grid cell` | Synthetic 4-cell grid: corner water, weighted cell centre, approaches dry terrain, dry cell returns NO_WATER; generated seed 17 has lakes with surface=water |
+| `gen2 trees are deterministic, sparse-or-dense by canopy density and never on water` | treeAt reproducible; forest, h≥sea+35, not underwater, size range, id format; treeDensity range 0.1–1 |
+| `default grid generation completes within budget and save payload stays compact` | Default 128 grid under 5 s, JSON < 700 KB, validated round-trip land share within 0.06 target |
 
-For a first reproducible pass, a 60-second capture per principal scenario is a reasonable working protocol; use longer runs only when investigating accumulation or leakage. Select actual performance budgets after measuring named target hardware. No frame-rate or hardware minimum has been established by this bundle's source alone.
+### `project/tests/grid.test.mjs` — 9 tests
 
-Useful diagnostic observations already exposed by the runtime:
+| Test | Coverage |
+|---|---|
+| `constants, defaults and vertex addressing` | GRID_N, quant, offset, NO_WATER, sentinel code, styles, defaults, vertex index/address derivation |
+| `neighbour table: order, edges, corners, distinct slots and physical symmetry` | 8-neighbour ordering, folded edge/corner adjacency, 8 distinct slots, physical symmetry |
+| `duplicate vertices: count, sync and bit-identical generated copies` | Shared edge/corner groups count and sync; generated duplicate arrays equal |
+| `sampleGrid is continuous across face seams and cube corners` | Bilinear sampling continuity across seams/corners |
+| `land calibration hits target land share across styles, fractions and seeds` | Weighted land share matches requested fractions |
+| `generation is deterministic and varies by seed, style and options` | Same input deep-equal output/stats; seed/style/n variation |
+| `hydrology: seeds 17/42/13428 have inland water, valid levels and stable elevation range` | Lake/river cells exist, water levels valid, elevation clamped |
+| `encode/decode round-trips within quantisation error, preserves NO_WATER and rejects bad payloads` | u16q encoding error tolerance, water sentinel, invalid payload rejection |
+| `default 128 grid generation completes within budget and reports stats` | Generation time bound and stats fields |
+
+### `project/tests/terrain.test.mjs` — 15 tests (pure helpers + module checks; no browser)
+
+| Test | Coverage |
+|---|---|
+| `buildTileData produces a 33x33 sample grid plus a 128-vertex skirt layout` | TILE_N=32/STRIDE=33/VERTICES=1217/INDICES=6912, buffer lengths |
+| `tileDesc and rootTiles expose the original descriptor values with plain centres` | Descriptor fields/centres, 6 roots |
+| `positions are local to the tile centre and reconstruct RADIUS + surface` | Vertex reconstruction from field surface, local origin convention |
+| `skirts hang by the clamped depth, follow perimeter directions and dim colours to 80%` | Skirt positions/colours/normals copied |
+| `top triangles wind outward from the planet centre on every cube face` | Winding orientation on all 6 faces |
+| `analytic normals are unit length, outward and match the finite-difference formula` | Normal unit length, outward dot, finite-difference agreement, skirt normals |
+| `generator 2 tiles carry per-vertex colour attributes over top and skirt` | aH/aWater/aTemp/aMoist/aDensity/aDetail lengths and values incl. skirt copies; gen1 tiles omit them |
+| `gen2 terrain material injects shader attributes, uniform and palette` | `createGen2Material` source contains attribute/uniform/palette tokens and custom cache key |
+| `buildTileData is deterministic, does not mutate inputs and accepts cloned descriptors` | Determinism/clone safety |
+| `buildTreePatchData returns deterministic tree lists over the 16x16 global lattice` | Tree patch validation, count/order, fields `{d,h,size,shade}` |
+| `createTileBounds is conservative for sampled points inside a tile` | Angular bounds contain sampled interior points across levels |
+| `tilesIntersectCaps catches every cap that touches sampled tile directions` | True positives/negatives for caps on tile bounds |
+| `tile bounds are tight enough to reuse deep tiles outside a small cap` | Deep tiles outside a small cap are not flagged dirty |
+| `worker and terrain modules pass node --check` | Syntax check of worker/core/manager/related modules |
+| `TerrainManager is exported and validates its constructor arguments` | Constructor argument validation |
+
+### `project/tests/v1-golden.test.mjs` — 3 tests (+ `v1-golden.json`)
+
+| Test | Coverage |
+|---|---|
+| `v1 legacy worlds reproduce the pre-upgrade field, color and tree golden output` | For generated seeds 17/2026, painted-island fixture, and blank+strokes, with explicit generator 1: exact h/biome/colour/keys (six-key sample) and tree cells match pre-v2 golden values within 1e-12 |
+| `v1 files migrate to canonical v2 records while preserving generator 1 and identity` | `painted-island` v1 → v2 generator 1, default settings, grid null, strokes unchanged, compatible re-validation, field equality |
+| `blank v1 world golden fixture still matches when built through validateWorld` | Hand-written v1 blank+strokes JSON → canonical generator 1 → matches golden |
+
+## 4. Browser QA scripts
+
+### `tools/browser/smoke.mjs`
+
+Boots page (starts `project/server.mjs` on free port unless `--url`), waits for `#loading` hidden, `window.planetDebug`, and tiles > 0; checks WebGL canvas size/context, captures `01-start.png`, checks screenshot brightness, collects console/exceptions/log errors, exits non-zero on failure. `--new-ui` reports presence/properties of `#seed`, `#land`, `#style`, `#random-seed`, `#land-out` (report-only). Benign favicon 404 and SwiftShader ReadPixels warnings are ignored as failures but counted.
+
+### `tools/qa/worldgen-playthrough.mjs` (39 checks)
+
+Scenario sections:
+
+- **A. Fresh boot** (3 checks): canonical v2 blank world seed 13428; terrain visible with worker pool (`tiles>0, workers>0, fallback=false`); no boot console errors.
+- **B. Generate seed 17 continents 38%** (5): world record has settings + grid n=128 `u16q`; sampled weighted land share 31–45% (observed 0.380); biomes include forest/grass/ocean/lake; max height > 1200 m (observed 4557 m); `#world-state` shows `Generated terrain · seed 17 · 38% land`.
+- **C. Zoom and rotate** (1): no blank terrain frames so far.
+- **D. Paint slow + fast drag, undo/redo** (5): slow drag adds >3 interpolated dabs; undo enabled + unsaved edit count; one-step fast drag adds ≥3 dabs; Ctrl+Z/Ctrl+Shift+Z restore counts; undo/redo buttons restore counts.
+- **E. Sea level** (1): slider to 200 m applies and displays `200 m`.
+- **F. Explore forest** (4 checks in observed runs): find forest sample; center orbit view on it; Alt-click enters survey and W moves camera >5 m; descend with Q and wait for trees > 0 at forest-floor clearance; screenshot. (If no forest sample is found the `if (forest)` block is skipped and the check count drops by 4; observed runs found forest at h=283 m.)
+- **G. Variations** (6): seed 42 archipelago 60% land share 52–68%; archipelago biome mix includes ocean/lakes; seed 2026 highlands 30% land share 23–37%; Random updates world seed and seed field while keeping style/land; an out-of-range typed seed (`999999999999`) falls back to a valid random seed and syncs the field; no blank terrain frames across all edits/generations (zeroFrames = 0, min tiles > 0).
+- **H. Save and reload** (2): save writes `living-planet-world-v2` with name and `Saved locally` status; reload restores name, seed, generated flag, identical grid elevation string, strokes.
+- **I. Legacy v1 save** (3): preload `living-planet-world-v1` with `painted-island`; loads as canonical v2 generator 1, grid null, same stroke count; terrain renders; sample has six keys.
+- **J. Import/undo** (4): v2 generated file (seed 99, highlands, grid 64) imports; invalid file shows `Unsupported…` toast and preserves world; legacy v1 file imports as generator 1; Undo restores seed 99.
+- **K. Export** (1): clicking Export downloads `Imported-Test.planet.json`, file parses and passes `validateWorld`, seed 99/grid 64.
+- **L. Corrupt local save recovery** (1): corrupt `living-planet-world-v2` string is copied to `living-planet-world-v2-backup`, fresh blank world boots, toast visible.
+- **M. Responsive layout** (2): at 390×780 Tools toggle visible and clicking collapses panel; screenshot.
+- **Errors** (1): no console/page errors across the whole session.
+
+The playthrough writes `playthrough\report.json` (`ok`, `passed`, `failed`, `checks`, `screenshots`) and PNGs `00-blank.png`, `01-seed17.png`, `02-seed17-zoom.png`, `03-painted.png`, `04-sea200.png`, `05-survey.png`, `06-survey-forest.png`, `07-archipelago.png`, `08-highlands.png`, `09-reloaded.png`, `10-legacy-painted.png`, `11-imported.png`, `12-mobile.png`.
+
+## 5. Acceptance matrix v2
+
+Items marked **[auto]** are covered by the automated playthrough/unit tests; those marked **[manual]** need human/hardware verification. `P1/P2` refer to `docs/09-KNOWN-ISSUES.md`.
+
+### A. Start, generator controls, creation
+
+| ID | Action | Required result / evidence |
+|---|---|---|
+| G01 [auto] | Fresh profile load | v2 blank world, workers active, `#loading` hides, no errors, visible globe |
+| G02 [auto] | Seed 17, Land 38, Continents, Generate | Loading overlay appears then hides; world v2 generated grid n=128 u16q settings; world-state text correct; undo works |
+| G03 [auto] | Seed 42 Land 60 Archipelago; seed 2026 Land 30 Highlands | Land share within tolerance, style stored, lakes present, different layouts |
+| G04 [auto] | Click Random | `#seed` matches new world seed; current land/style reused; generated |
+| G05 [auto] | Enter out-of-range/empty/invalid seed and Generate | Out-of-range seed falls back to a valid random seed and syncs `#seed`; generation proceeds (playthrough checks an out-of-range value; empty/invalid text shares the same code path—manual spot-check) |
+| G06 [auto/manual] | Adjust Land slider/style select without Generate | Output updates; world data and terrain unchanged; no undo step |
+| G07 [manual] | Blank ocean after edits | Blank generator-2 canvas, sea resets 0, name kept, strokes cleared, undo restores previous world (not in the automated playthrough) |
+| G08 [manual] | Generate on slow machine | Loading overlay visible before freeze; bake time acceptable; UI recovers; no partial world |
+| G09 [manual] | Standalone HTML (CDN/offline rebuilt) | Loads, WebGL renders, no console errors. Headless smoke 2026-12-15: over HTTP both boot v2 blank world with 4 workers/`fallback:false`/`resolved:true`; via `file://` both render via main-thread fallback with 0 workers. Full playthrough on standalone still manual |
+
+### B. Painting, biome thresholds, sea level
+
+| ID | Action | Required result / evidence |
+|---|---|---|
+| E01 [auto] | Paint slow drag and fast single-step drag | Interpolated dabs (>3); one undo step per gesture; release commits |
+| E02 [manual] | Paint across cube-face edge and corner | Terrain/biome continuous; no cracks/streaming artifacts; water reconstruction smooth |
+| E03 [auto] | Undo/redo buttons and keyboard | Restores dab counts/snapshots; buttons disabled appropriately |
+| E04 [manual] | Raise/Lower/Ocean/Land at different sea levels | Gen2 targets relative to sea; gen1 legacy worlds keep old absolute targets |
+| E05 [manual] | Biome paints at 5%, 6%, 20%, 21%, 85%, overlapping | Gen2: 5% ignored, ≥6% eligible, later dab replaces, shore<24/water/lake excluded, 24–28 m band unpainted; gen1 old behavior |
+| E06 [auto/manual] | Sea slider to ±200 and extreme | Playthrough checks +200 label/world; manual check extreme shoreline/water/tree updates and undo |
+| E07 [manual] | Paint over lake/river and raise above wet level | Water disappears locally when terrain reaches wet level; painting cannot create new rivers |
+| E08 [auto] | Monitor for blank tiles across edits/generations | No frame with 0 visible tiles; old terrain visible during pending rebuilds |
+| E09 [manual] | Paint a raised silhouette near limb | Terrain-first pick hits raised silhouette beyond base sphere |
+| E10 [manual] | Reach 1,600 dabs in a world | Limit toast appears; further dabs skipped; world remains saveable/undoable |
+
+### C. Terrain engine, cameras, trees
+
+| ID | Action | Required result / evidence |
+|---|---|---|
+| C01 [auto/manual] | Orbit via right/Shift/Rotate, zoom wheel/± | Predictable camera, no accidental paint |
+| C02 [auto] | Find forest, Alt-click, W flight, Q descent | Survey entered at picked point; camera moves; trees appear near forest floor |
+| C03 [manual] | WASD/QE/Shift, move pad narrow layout | Expected movement, no stuck keys after blur/release |
+| C04 [auto/manual] | Save/reload and revisit | Same grid/field/tree identity; deterministic geometry |
+| C05 [manual] | Descend to 3–10 m over rugged/lake terrain, LOD boundaries | Record clearance vs visible triangles, LOD swaps, tree pop; no gaping holes; LP-03/LP-11 documented |
+| C06 [manual] | Traverse cube edges, corners, poles | No cracks/flips; pole heading LP-10 reproduced/known |
+| C07 [manual] | Switch God ↔ Survey repeatedly | Panels/HUD/mode labels correct; intentional altitude resets understood |
+| C08 [auto/manual] | Trees near/far threshold, survey look-ahead, forest colour match | Playthrough trees >0; manual review of cutoff, popping, performance, forest colour vs density |
+| C09 [manual] | Inspect all six faces with wireframe/normal debug | Outward winding/normals; shader colours smooth across tiles/edges; lake/river shorelines smooth |
+| C10 [manual] | Inspect legacy v1 world vs gen2 world | v1 uses vertex-colour material and old palette/biomes; gen2 uses fragment shader; both render without console errors |
+| C11 [manual] | Check `planetDebug.stats()` during pending/swap, worker failure | workers/pending/resolved/fallback accurate; fallback builds bounded; terrain never blanks |
+
+### D. Saves, formats, recovery
+
+| ID | Action | Required result / evidence |
+|---|---|---|
+| S01 [auto] | Save generated world with name, reload | v2 key written; world identical incl. grid elevation string |
+| S02 [auto] | Export downloaded file; validate | Pretty JSON parses, `validateWorld` passes, seed/grid preserved |
+| S03 [auto] | Import v2 file, invalid file, legacy v1 file, Undo | Valid import replaces and is undoable; invalid rejected with toast and world preserved; v1 imports as generator 1 |
+| S04 [auto] | Preload legacy v1 localStorage and reload | Canonical v2 generator 1, grid null, strokes kept, six-key samples, visible terrain |
+| S05 [auto] | Corrupt v2 localStorage and reload | Backup key holds raw text; fresh blank world; toast explains |
+| S06 [manual] | Import file > 2,500,000 bytes; n=192 generated file | Rejected with `World file is too large`; near-limit grid behavior documented |
+| S07 [manual] | Wrong radius/version/generator/settings/grid base64/dab lengths; elevation code 65535 grid | Validation errors; check LP-05 grid-decode edge case and toast |
+| S08 [manual] | localStorage write failure (quota/private mode) | Failure toast suggests export; in-memory world export still works |
+| S09 [manual] | Two tabs / autosave absence | Last-writer behavior understood; no autosave expected |
+| S10 [manual] | Imported near-unit stroke direction (length 0.95) | Normalized on import; unit vectors unchanged; both formats |
+
+### E. Lifecycle, layout, accessibility
+
+| ID | Action | Required result / evidence |
+|---|---|---|
+| U01 [manual] | Focus name/seed/land/style inputs | Typing does not trigger shortcuts/painting; Ctrl+S still saves |
+| U02 [manual] | Pointer cancel/blur mid-drag; touch/trackpad | Gesture cancelled without saving dabs; keys cleared; no stuck movement/paint |
+| U03 [auto/manual] | 390×780 portrait, 1280×800, tall/short sizes | Playthrough checks Tools toggle collapse; manual check controls reachable, overflow/scroll, HUD readable |
+| U04 [manual] | Keyboard-only use and labels | Focus visible, controls reachable; gaps tracked |
+| U05 [manual] | Trigger WebGL context loss | Toast instructs save/refresh; no false automatic recovery claim |
+| U06 [manual] | Background tab then return | No jump/stuck input; selection/trees resume |
+
+## 6. Performance measurement
+
+The HUD FPS now uses the real unclamped interval (capped at 2 s per frame) but remains smoothed and informational. For performance evidence use browser traces/timers on **named hardware** (not SwiftShader): record startup, Generate bake time/freeze, orbit steady frame time, selection churn/cache size, worker counts, tree request latency, paint commit/pending→swap time, memory/VRAM trends, and real frame-time percentiles over fixed seeded routes and stroke counts.
+
+Diagnostics:
 
 ```js
-planetDebug.stats();
-planetDebug.getWorld();
-planetDebug.sample([0, 0, 1]);
+planetDebug.stats();   // mode, tiles, cache, trees, radius, eye, generator, pending, resolved, workers, fallback
+planetDebug.getWorld();// clone of canonical v2 world
+planetDebug.sample([0,0,1]); // authoritative field sample (gen2 includes water)
 ```
 
-`stats()` returns mode, visible tile count, cached tile count, tree count, fixed radius, and global eye coordinates. It does not provide GPU timings, queue length, collision readiness, or memory use. `getWorld()` returns a clone; modifying it does not update the running planet. `sample()` normalizes its direction and returns the canonical field, which is not a rendered-triangle intersection.
+`stats()` does not expose GPU timings, queue lengths beyond pending, memory, or collision readiness. Node tests print a few timing/payload lines (grid generation, serialized bytes, indexed stroke sampling) but assert only generous bounds. Do not convert SwiftShader screenshots' HUD fps into a hardware claim.
 
-## 6. Targeted automated additions
+## 7. Acceptance gates
 
-Prioritize tests that close the known risks:
-
-1. **Rendered geometry orientation and seam tests:** all six face mappings, all shared edges/corners, mixed LOD edge topology, normal continuity, and skirt orientation. Separate exact position equality from visual continuity.
-2. **Picking regression:** a ray that intersects elevated terrain but misses the base sphere must still select that terrain once LP-06 is fixed.
-3. **Biome threshold regression:** weak paint must follow the chosen categorical/blended contract and must not unexpectedly erase a valid earlier override.
-4. **Import semantics:** require normalized brush directions; exercise every boundary condition, unsupported version, and file-size route.
-5. **Save recovery integration:** invalid stored JSON, failed writes, backup restoration, and future format migration. Use isolated browser state.
-6. **World identity across scheduling:** once workers exist, vary job completion order and reject stale revisions without changing canonical geography or tree IDs.
-7. **Terrain readiness integration:** edits and mode changes retain safe visible geometry while replacement data is pending.
-
-Do not add a broad new test framework solely to test constants already covered. Choose the smallest tooling that exercises the actual failure path. Browser screenshots are necessary for canvas/WebGL regressions, but a screenshot alone does not validate save recovery, determinism, or interaction.
-
-## 7. Acceptance gates for the next milestones
-
-### Gate A — Reproducible current prototype
-
-- Exact source and dependency version recorded.
-- Existing nine tests and syntax checks pass.
-- A real browser renders the source project and performs creation, exploration, save, export, and import.
-- Representative screenshots and console findings are retained.
-- Known limitations are reported without relabeling unimplemented features as finished.
-
-### Gate B — Stable terrain foundation
-
-- Paint commits retain a coherent visible surface.
-- Close traversal maintains the defined clearance/collision contract.
-- Face boundaries, poles, and differing LODs are traversable without demonstrated blocking defects.
-- Real frame timings and memory trends are bounded for named target hardware.
-- Repeated travel, editing, and reload preserve the same geography and object identity.
-
-### Gate C — Safe creature expansion
-
-- A bird avatar uses the same geographic location and terrain as God mode.
-- Landing waits for a valid destination and relevant collision data.
-- A walking animal is grounded by a tested collision solution, including slopes and terrain edits.
-- Returning to God mode and saving/reloading preserves the documented state.
-- Added animation and physics do not silently change the procedural world or break existing v1 save import.
+- **Gate A — Reproducible current prototype (v2):** source + pinned dependency launch; unit tests and example checks pass; headless browser smoke/playthrough pass (generator controls, save/reload, legacy migration, import/export, recovery, mobile, no console errors, no blank frames). Status: met in software-WebGL automation; named-hardware manual baseline still open.
+- **Gate B — Stable terrain foundation:** paint commits retain coherent surface (met); traversal collision/clearance contract (open); face/pole/LOD traversal without blocking defects (partially addressed; LP-10/LP-11 open); hardware frame timings/memory bounded (open); repeated edit/reload preserves geography and tree identity (unit tests pass).
+- **Gate C — Safe creature expansion:** bird avatar using canonical geography, landing waits for valid destination/collision, walking animal grounded with tested collision, save/reload preserves documented state, generators/v1 compatibility preserved. Not started.
 
 ## 8. Suggested result template
 
 ```text
 Test ID:
-Source/manifest revision:
-Browser/OS/hardware:
+Source revision / manifest:
+Browser/OS/hardware/GPU:
 Viewport/DPR:
-Fixture/seed/stroke count:
+Seed / generator / settings / sea / stroke count / fixture:
 Steps performed:
 Expected behavior:
 Observed behavior:
 Result: PASS / FAIL / BLOCKED / NOT RUN
-Evidence files:
-Known limitations:
-Follow-up issue:
+Evidence files (screenshots/report/trace):
+Known limitations / follow-up issue:
 ```
-
-Always distinguish a blocked test from a failed game behavior, and a passing unit test from a passing visual experience. Preserve the approved prototype while closing concrete gaps.

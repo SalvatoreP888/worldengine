@@ -7,10 +7,10 @@ This is Living Planet for Sal. Current user choices are Three.js and a fixed **1
 ## Source of truth
 
 - Edit `project/` for game changes.
-- `project/src/world.mjs` owns serializable geography and generation; `project/src/game.mjs` adapts it to rendering, camera movement, interaction, and local persistence.
-- `prototype/Living_Planet_v0.1.html` and `originals/` preserve the handed-over baseline. New standalone exports should be generated from source with `tools/build-standalone.mjs`.
+- `project/src/world.mjs` is the public facade over serializable geography and generation: `core.mjs` (math/noise/addressing), `v1.mjs` (locked legacy generator 1), `grid.mjs` (gen2 baked grid, erosion, hydrology), `gen2.mjs` (gen2 field, climate/biomes, colours, trees). `project/src/game.mjs` adapts it to rendering, camera movement, interaction, and local persistence; `terrain*.mjs` own the worker terrain/tree engine and gen2 fragment-shader material.
+- `prototype/Living_Planet_v0.1.html` and `originals/` preserve the handed-over baseline. New standalone exports should be generated from source with `tools/build-standalone.mjs` (multi-module bundler with inlined worker source).
 - `references/Original-Planning-Document.md` is historical. Its Unreal recommendation and 250/1,000 km proposals are superseded by the confirmed stack and scale.
-- Do not infer that the implemented code includes TypeScript, Vite, React, WebGPU, Rapier, workers, animal controllers, or autosave; it does not.
+- Format v2 (generator 2 default, generator 1 legacy) is current; v1 files must keep loading identically through `v1.mjs` and golden tests. The code includes module workers for terrain/tree patches, but still does not include TypeScript, Vite, React, WebGPU, Rapier, animal controllers, physics collision, or autosave. Do not infer features beyond what `docs/03-ARCHITECTURE.md` and the code implement.
 
 ## Preserve the core contracts
 

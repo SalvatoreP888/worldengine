@@ -1,215 +1,85 @@
-# World generation and editing — v0.1 reference
+# 04 — World generation and editing (format v2, generators 1 and 2)
 
-This is a source-grounded description of [project/src/world.mjs](../project/src/world.mjs). All distances in the generator are meters unless identified as cube coordinates, angular quantities, or dimensionless noise. These formulas define how version-1 worlds reconstruct; changing them requires a compatibility decision.
+This is a source-grounded description of the pure world modules in `project/src/`:
+
+- `core.mjs` — constants, math, hash/noise/fbm, cube-face addressing, base64 helpers.
+- `v1.mjs` — the **locked** legacy generator 1 evaluator (exact original v0.1 recipe).
+- `grid.mjs` — cube-face grid topology, generator 2 terrain recipe, erosion, hydrology, lakes/rivers, quantized encoding, bilinear sampling.
+- `gen2.mjs` — generator 2 field evaluation (grid + detail + strokes + climate/biomes + water), blended colours, trees.
+- `world.mjs` — public facade and save validation/dispatch.
+
+All distances are metres unless marked as cube coordinates, radians, or dimensionless noise. **`RADIUS = 100000`, `VERSION = 2`, `GENERATOR = 2`** (`core.mjs`). The design contract is `docs/superpowers/specs/2026-12-15-world-generation-v2-design.md`; where this document and the code differ, the code is authoritative (see the closing "Notes and known discrepancies").
 
 ## 1. Fixed planet and pure sampling
 
-`RADIUS = 100000` defines a 100 km reference radius. The world record also carries `radius`, but generation uses the constant and the importer requires the same fixed value. Merely editing JSON `radius` cannot resize a valid world.
-
-Call `field(world, d)` with a unit direction `d = [x,y,z]` from the center. At a returned height `h`, the underlying terrain point is:
+`RADIUS = 100000` is the fixed 100 km base radius. Every world record carries `radius`, and `validateWorld` requires exactly `100000`. At a unit direction `d = [x,y,z]` from the centre, a height `h` places the terrain point at:
 
 ```text
 P = d × (100000 + h)
 ```
 
-The rendered position instead uses `surface = max(h, sea)`. An underwater seabed still exists as a sampled height, but the current mesh covers it with a flattened colored surface at sea level. There is no separate transparent ocean mesh or fluid solver.
+The generator 2 sample also carries a water level `water`; the rendered/sampled surface is `surface = max(h, water)`. Underwater seabed heights still exist in the field, but the visible mesh surface sits at the water level. There is no separate fluid solver or transparent ocean mesh.
 
-`field()` is deterministic for the same inputs and implementation. It contains no clock, random call, camera state, visit order, or rendering object. The public function does not normalize its input internally; normal callers provide unit directions.
+`field(compiled, d)` is deterministic for the same inputs and implementation: no clock, random draw, camera state, visit order, or rendering object. Callers pass unit directions (`planetDebug.sample` normalizes for convenience). `compileWorld` dispatches on `generator` (1 → `v1.mjs`, 2 → `gen2.mjs`); it never mutates its input.
 
-## 2. Noise primitives
+Public constants exported from `world.mjs`:
 
-### `hash(x, y, z, seed)`
+| Export | Value |
+|---|---|
+| `RADIUS` | `100000` |
+| `VERSION` | `2` |
+| `GENERATOR` | `2` |
+| `TOOLS` | `['land','ocean','raise','lower','forest','grass','desert','snow']` |
+| `BIOMES` | `['forest','grass','desert','snow','tundra','savanna']` (land biomes; field also returns `shore`, `ocean`, `lake`) |
+| `STYLES` | `['continents','archipelago','highlands']` |
+| `DEFAULT_SETTINGS` | `{ landFraction: 0.38, style: 'continents' }` |
+| `MAX_STROKES` | `1600` |
+| `MAX_SEED` | `4294967295` |
 
-Integer cell coordinates are mixed using JavaScript signed 32-bit bitwise operations and `Math.imul`. The constants are:
+`normalizeSettings(settings)` clamps a finite `landFraction` to `[0.05, 0.9]` (default `0.38`), keeps a valid `style` (default `continents`), and drops unknown keys.
 
-| Input/component | Multiplier |
-|---|---:|
-| X | 374761393 |
-| Y | 668265263 |
-| Z | 1274126177 |
-| Seed | 1597334677 |
-| Final mixing multiplication | 1274126177 |
+### World constructors (v2 records)
 
-After XOR/shift mixing, the final unsigned integer is divided by 4,294,967,296. The result is in `[0, 1)`. These exact constants and conversion rules are part of the current procedural identity contract.
+- `newWorld(seed = 13428, generated = false, options = {})`
+  - `seed` is coerced with `>>> 0`.
+  - `options.generator` defaults to `GENERATOR` (2). Passing `{ generator: 1 }` returns a canonical v2 record with `generator: 1`, default `settings`, `grid: null`, and the requested `generated` flag; the legacy recipe is evaluated lazily by `v1.mjs`.
+  - With generator 2 and `generated: true`, calls `generateWorld(seed, options.settings ?? {}, { gridN: options.gridN, name: options.name })` and bakes the grid synchronously.
+  - With generator 2 and `generated: false` (or omitted), returns a blank-ocean canvas world with normalized settings, `grid: null`, the default/`options.name` name, `sea: 0`, empty strokes.
+- `generateWorld(seed = 13428, settings = {}, options = {})`
+  - Normalizes settings; coerces seed with `>>> 0`; picks `n = clamp(Math.round(options.gridN), 16, 192)` when `options.gridN` is finite, otherwise `GRID_N = 128`.
+  - Calls `generateGrid(seed, settings, { n })` then `encodeGrid`.
+  - Returns `{ version: 2, generator: 2, radius: 100000, name: options.name ?? 'Untitled world', seed, generated: true, sea: 0, settings, grid, strokes: [] }`. Generation stats are not stored in the world.
+- `makeStroke(tool, direction, radius, strength)` — normalizes `direction`, clamps radius to `[300, 55000]` m and strength to `[0.05, 1]`; returns `{ tool, d, r, s }`.
+
+`compileWorld(world)` derives a compiled copy:
+
+- **Generator 1:** calls `v1.compileWorld` with cloned stroke records (adding `edge`), returns the compiled object tagged `_compiled`, `generator: 1`, default `settings`, `grid: null`.
+- **Generator 2:** copies each stroke (`d` cloned) and adds `edge = cos(r / RADIUS)`; normalizes settings; decodes `world.grid` once per encoded-grid object via a `WeakMap` cache (`_grid`, shared across paint edits because `{ ...world, strokes: [...] }` keeps the same grid object); builds a spatial stroke index (`_strokeBuckets`) with `buildStrokeIndex`; tags `_compiled`.
+
+## 2. Noise primitives (`core.mjs`)
+
+### `hash(x, y, z, seed = 0)`
+
+Integer lattice coordinates are mixed with JavaScript signed 32-bit bitwise ops and `Math.imul`: multipliers `374761393` (x), `668265263` (y), `1274126177` (z), `1597334677` (seed); then `h = imul(h ^ (h >>> 13), 1274126177)`; output `((h ^ (h >>> 16)) >>> 0) / 4294967296` in `[0, 1)`. These constants are part of the procedural identity contract.
 
 ### `noise(x, y, z, seed)`
 
-This is trilinearly interpolated 3D value noise:
+Trilinearly interpolated 3D **value noise**: floor cell indices, `smooth(t) = t²(3 − 2t)` per axis, hash the 8 corners, interpolate X→Y→Z, map to `[-1, 1)`. It is not Perlin gradient noise, simplex noise, tectonics, or a fluid solver.
 
-1. Take the enclosing integer lattice cell using `floor` on each coordinate.
-2. Compute local fractions within that cell.
-3. Apply cubic smoothing `t²(3 − 2t)` to each fraction.
-4. Hash all eight lattice corners.
-5. Interpolate across X, then Y, then Z.
-6. Map the result from approximately `[0,1)` to `[-1,1)`.
-
-It is not Perlin gradient noise, simplex noise, a tectonics simulation, or an erosion solver.
-
-### `fbm(d, f, seed, n=4)`
-
-The helper sums `n` noise octaves. Initial amplitude is `0.54`. After each octave, frequency multiplies by `2.07`, amplitude halves, and the seed offset advances by `1013`.
+### `fbm(d, f, seed, n = 4)`
 
 ```text
-value = Σ [0.54 × 0.5^i × noise(d × f × 2.07^i, seed + 1013i)]
+value = Σ_{i=0}^{n-1} (0.54 × 0.5^i) × noise(d[0]·F_i, d[1]·F_i, d[2]·F_i, seed + 1013·i)
+F_0 = f,  F_{i+1} = F_i × 2.07
 ```
 
-The sum is not normalized by accumulated amplitude. Frequency is applied to the unit-direction vector, not directly to a meter position. Physical feature size therefore depends on the planet radius and the projection around the sphere.
+The sum is not normalised by accumulated amplitude. Frequency multiplies the unit-direction vector, so feature size is tied to the 100 km sphere.
 
-## 3. Base heightfield
+## 3. Cube-sphere addressing and tile math
 
-For a given seed and direction, the following values are computed:
+`faceDirection(face, u, v)` normalizes one of six cube-face vectors:
 
-```text
-continent = fbm(d, 2.65, seed, 5)
-rolling   = fbm(d, 15, seed + 48, 4)
-ridge     = (1 - abs(fbm(d, 9, seed + 216, 4)))^3
-            × max(0, fbm(d, 4.6, seed + 11, 3) + 0.22)
-rough     = fbm(d, 410, seed + 608, 3) × 19
-            + fbm(d, 3200, seed + 718, 2) × 2.8
-```
-
-If `generated` is true:
-
-```text
-h = (continent + 0.035) × 3800 + rolling × 350 + ridge × 1900
-```
-
-For a blank ocean canvas:
-
-```text
-h = -680 + rolling × 100
-```
-
-Paint dabs are applied to that base height in saved order. Fine `rough` is added only after all dabs. The final underlying height is clamped to `[-4200, 6200]` meters.
-
-This means paint operations do not completely flatten fine procedural roughness, and ocean/land target formulas have the rough term applied afterward. There is no separate mountain-ridge drawing tool in this implementation; the `raise` brush creates elevation, while the generated base and Land target contain ridge-like detail.
-
-## 4. Spherical brush representation
-
-Each saved dab has the shape:
-
-```json
-{
-  "tool": "land",
-  "d": [0, 0, 1],
-  "r": 20000,
-  "s": 0.85
-}
-```
-
-`d` is the center direction, `r` is the great-circle footprint radius measured on the base sphere, and `s` is strength. `makeStroke()` normalizes direction, clamps radius to 300–55,000 m, and clamps strength to 0.05–1. The UI presents radius in kilometers and strength as a percentage.
-
-`compileWorld()` computes a cutoff cosine for each dab:
-
-```text
-edge = cos(r / RADIUS)
-```
-
-At sample direction `d`, let `v = dot(d, dab.d)`. The dab is ignored when `v <= edge`. Inside the footprint:
-
-```text
-a = smooth((v - edge) / (1 - edge)) × dab.s
-```
-
-This is a smoothed falloff in cosine-space, not a linear falloff with geodesic distance. Assuming normalized directions, the center receives full strength and the outer edge approaches zero.
-
-### Height operations
-
-| Saved tool | Operation before final roughness/clamp |
-|---|---|
-| `land` | `h = mix(h, max(h, 360 + rolling×420 + ridge×1250), a)` |
-| `ocean` | `h = mix(h, min(h, -420 + rolling×85), a)` |
-| `raise` | `h += a×850` |
-| `lower` | `h -= a×850` |
-
-Land never lowers the current pre-rough height. Ocean never raises it. Raise and lower are additive per dab, so overlapping dabs in one mouse gesture accumulate. Reversing operation order can produce a different world.
-
-Land and ocean targets are offsets from the fixed reference radius, not from the current sea level. Consequently, at a high sea level a weak Land stroke may remain underwater; at a sufficiently low sea level an Ocean target may be exposed. The importer permits sea levels beyond the UI slider's ±500 m range.
-
-### Biome operations and precedence
-
-`forest`, `grass`, `desert`, and `snow` record an override when the local influence `a > 0.20`. Later eligible biome dabs replace earlier ones, storing both the latest tool and its influence.
-
-After height and automatic biome computation, that stored override is applied only if:
-
-```text
-h > sea + 28 AND last_override_weight > 0.22
-```
-
-This has two consequences for the next agent to understand:
-
-- Explicit biome paint cannot replace submerged ocean or the coastal strip.
-- A later biome dab with influence between `0.20` and `0.22` can replace an earlier override record but fail the final application threshold, revealing the automatic biome. This is current code behavior, not an intended design guarantee.
-
-An ordinary UI strength below or equal to 20% cannot establish a biome override even at the brush center. A strength above 20% but at or below 22% can establish an intermediate override record but cannot pass the final threshold.
-
-## 5. Temperature, moisture, and biome classification
-
-After all height operations:
-
-```text
-temperature = 1 - abs(d.y)×0.88 - max(h,0)/4600
-              + fbm(d, 5, seed+34, 3)×0.16
-
-moisture    = fbm(d, 6.4, seed+990, 4) + 0.12
-```
-
-These are dimensionless artistic controls. They do not report degrees Celsius, relative humidity, rainfall, wind, or physical climate simulation.
-
-The automatic biome uses this ordered decision table:
-
-| Priority | Condition | Result |
-|---:|---|---|
-| 1 | `h < sea` | `ocean` |
-| 2 | `h - sea < 28` | `shore` |
-| 3 | `temperature < 0.18` | `snow` |
-| 4 | `moisture < -0.12` and `temperature > 0.46` | `desert` |
-| 5 | `moisture > 0.025` | `forest` |
-| 6 | Otherwise | `grass` |
-
-The explicit-paint logic described above is applied afterward. Biome selection itself is categorical; v0.1 has no continuous biome-weight map or blended ecological rules. Vertex-color interpolation can soften its rendered appearance without changing that discrete classification.
-
-The returned sample is:
-
-```text
-{ h, surface: max(h, sea), biome, temperature, moisture, rough }
-```
-
-## 6. Terrain coloring
-
-`terrainColor()` returns linear RGB values for a vertex-colored material. The initial palette is specified in sRGB bytes and converted through the standard piecewise transfer curve inside the source.
-
-| Palette key | Source sRGB bytes |
-|---|---|
-| Deep water | `(10,36,57)` |
-| Mid-depth water | `(17,73,101)` |
-| Shallow water | `(38,127,132)` |
-| Sand | `(182,158,106)` |
-| Forest | `(38,82,43)` |
-| Grass | `(105,144,72)` |
-| Desert | `(191,142,77)` |
-| Snow | `(210,226,231)` |
-| Rock | `(113,109,101)` |
-
-For submerged samples, depth is `sea - h`; a normalized depth `q = clamp(depth/800, 0, 1)` transitions shallow→mid over `q=0..0.35`, then mid→deep over `q=0.35..1`.
-
-For exposed samples, the biome selects the base color. Except for a snow biome, a rock blend increases from 1,100 m with `clamp((h−1100)/1800, 0, 0.86)`. All exposed colors gain a snow blend above 2,300 m using `smooth((h−2300)/1500)`.
-
-Finally, each component is multiplied by:
-
-```text
-1 + fbm(d, 80, seed+309, 3)×0.35 + rough×0.003
-```
-
-and clamped to `[0,1]`.
-
-Color snow/rock thresholds use absolute height above the base radius. They are separate from biome classification and can affect the appearance of an explicitly painted biome. Forest color is a biome-based proxy; it is not a filtered aggregate of the actual near-field tree population.
-
-## 7. Cube-sphere addressing
-
-`faceDirection(face,u,v)` normalizes one of six cube-face vectors:
-
-| Face index | Cube face | Unnormalized vector |
+| Face | Cube face | Vector |
 |---:|---|---|
 | 0 | +X | `(1, v, −u)` |
 | 1 | −X | `(−1, v, u)` |
@@ -218,66 +88,291 @@ Color snow/rock thresholds use absolute height above the base radius. They are s
 | 4 | +Z | `(u, v, 1)` |
 | 5 | −Z | `(−u, v, −1)` |
 
-Face coordinates usually range from −1 to +1. This is a normalized cube projection, not an equal-area sphere projection; spatial area and spacing vary across a face.
+`faceUV(face, d)` inverts a face projection when the direction lies in that face's hemisphere (returns `null` otherwise). `faceIndex(d)` returns the dominant-axis face, with ties resolved in face-index order (deterministic). `tileBounds(level, x, y)` gives `size = 2 / 2^level`, `u = x·size − 1`, `v = y·size − 1`. The cube projection is not equal-area; area/spacing vary across a face.
 
-`faceUV(face,d)` inverts a specified face projection when the direction points into that face's hemisphere. It can return coordinates outside `[-1,1]`; callers decide whether those coordinates are close enough to the face. It returns `null` for the opposite hemisphere, and does not choose a canonical dominant face automatically.
+## 4. Generator 2 baked grid (`grid.mjs`)
 
-For a quadtree tile at level `L`, integer indices `(x,y)` have:
+### 4.1 Grid topology
 
-```text
-size = 2 / 2^L
-u = x×size − 1
-v = y×size − 1
-```
+- Six cube faces × `n` cells per edge → `S = n + 1` vertices per edge, `total = 6·S²` vertices.
+- Vertex index: `face·S² + j·S + i`; `u = −1 + 2i/n`, `v = −1 + 2j/n`, direction `faceDirection(face, u, v)`.
+- Duplicate cube-edge/corner vertices are grouped by a direction key rounded to 1e-7; `syncDuplicateVertices(n, ...arrays)` copies the lowest-index member's value to every duplicate so shared physical vertices are bit-identical across faces.
+- `buildNeighbors(n)` produces an 8-neighbour table with fixed offset order `[(-1,-1), (0,-1), (1,-1), (-1,0), (1,0), (-1,1), (0,1), (1,1)]` and distance multipliers `[√2, 1, √2, 1, 1, √2, 1, √2]`. Interior steps are direct; steps leaving a face fold across the cube edge using an empirically derived edge table (`edgeTable()`), landing one cell inside the adjacent face. Cube corners have only 6 distinct ring-1 physical neighbours, so duplicate folded slots are filled with an unused face copy of a neighbour so all 8 slots are distinct linear indices. Tables are cached per `n` (`neighborCache`).
 
-The tile covers `[u,u+size] × [v,v+size]`. Identical surface directions sampled on neighboring face edges evaluate the same procedural field. The model tests check selected matching directions; they do not validate every rendered transition or collision seam.
+### 4.2 Style presets and raw elevation
 
-## 8. Deterministic tree population
+`generateGrid(seed, settings, options)` resolves `n` (default 128, clamped 16–192) and settings; `seed` must be finite, then `>>> 0`.
 
-`treeAt(world, face, x, y, grid=16384)` describes one candidate in a permanent 16,384×16,384 cell lattice per face. The candidate does not depend on render quadtree level or camera position.
+| Preset | `continentFreq` / `Amp` | `warpFreq` / `warpAmt` | `rollingFreq` / `Amp` | `ridgeFreq` / `Amp` | `beltFreq` / `beltLo` / `beltWidth` |
+|---|---|---|---|---|---|
+| `continents` | 2.1 / 5200 | 1.6 / 0.55 | 15 / 320 | 7.5 / 2900 | 2.3 / −0.02 / 0.34 |
+| `archipelago` | 4.0 / 4400 | 2.4 / 0.42 | 17 / 260 | 9.0 / 1750 | 3.1 / 0.0 / 0.36 |
+| `highlands` | 2.2 / 5400 | 1.7 / 0.50 | 14 / 450 | 7.0 / 3300 | 2.0 / −0.10 / 0.42 |
 
-Position jitter is deterministic:
-
-```text
-a = hash(x,y,face, seed+101)
-b = hash(x,y,face, seed+102)
-u = -1 + 2×(x + 0.1 + 0.8a)/grid
-v = -1 + 2×(y + 0.1 + 0.8b)/grid
-d = faceDirection(face,u,v)
-```
-
-Candidates stay inside their cell with a margin, avoiding exact duplicated face-edge positions. A candidate is omitted unless its sample is forest, its terrain is at least 35 m above sea level, and `hash(...,seed+103) <= 0.76`.
-
-An accepted candidate returns:
+For each grid vertex direction `d` (`rawElevation`):
 
 ```text
-id    = "face:x:y"
-d     = the candidate direction
-h     = sampled underlying terrain height
-size  = 3.5 + hash(...,seed+104)×7
-shade = hash(...,seed+105)
+wx = fbm(d, warpFreq, seed+501, 3) × warpAmt
+wy = fbm(d, warpFreq, seed+502, 3) × warpAmt
+wz = fbm(d, warpFreq, seed+503, 3) × warpAmt
+dw = unit(d + (wx, wy, wz))
+h  = fbm(dw, continentFreq, seed, 5) × continentAmp
+   + fbm(d, rollingFreq, seed+48, 4) × rollingAmp
+   + (1 − |fbm(dw, ridgeFreq, seed+216, 4)|)³ × ridgeAmp × belt
+belt = smooth((fbm(dw, beltFreq, seed+11, 3) − beltLo) / beltWidth)
 ```
 
-`size` is in `[3.5,10.5)` and is a model-scale parameter, not the exact final tree height. The current rendered crown top is approximately `1.1×size` above terrain. The renderer uses a cylinder trunk and a conical crown; there is no species asset library, tree growth, or branch geometry.
+Each vertex carries an area weight `w = (1 + u² + v²)^(−3/2)`.
 
-The permanent lattice contains many potential cells, but the game only evaluates nearby patches. At the nominal cube plane scale the cell increment is approximately `200000/16384 = 12.207 m`, with projected surface spacing varying over the sphere. Occupancy is additionally constrained by biome and terrain height.
+### 4.3 Land calibration and erosion
 
-Stable ID does not mean a tree is serialized individually. An unedited tree is reconstructed from the world. Persistent single-tree removal, health, planting, or species changes are not stored in v0.1.
+1. **Calibrate land share:** `calibrateLand` binary-searches a constant height shift (56 iterations over ±15000 m) so the weighted share of vertices with `elev > 0` equals `settings.landFraction`, then adds that shift and clamps every vertex to `[−4200, 5600]`. Only the datum moves; terrain shape is preserved.
+2. **Thermal erosion:** 8 synchronous passes over 8-neighbour links. Talus slope `0.06` rise/run with nominal cell size `2·RADIUS/n` (1562.5 m at n=128); a link moves `excess × (0.4 / 8)` where `excess = h_i − h_j − talus·cellSize·distMult[k]`; deltas accumulate and are applied together, clamped to `[−4200, 5600]`; duplicate vertices are synchronised after each pass.
+3. **Recalibrate land share** (sediment transport moves coasts; restore the requested share without changing shape).
 
-## 9. UI stroke sampling
+### 4.4 Priority-flood hydrology, stream-power carving, lakes and rivers
 
-The input layer in [game.mjs](../project/src/game.mjs), `addDab`, rejects a new pointer sample when its dot product with the previous dab exceeds `cos(0.21×brushRadius/RADIUS)`. For normalized directions, that enforces roughly 21% of the brush radius between accepted dabs.
+`floodAndFlow(elev, n, nbTable)`:
 
-It does not insert interpolated dabs along a fast pointer path. A fast gesture can therefore leave wider gaps depending on event sampling. The total cap is 1,600 saved dabs, and committing a gesture records one undo snapshot.
+- All ocean cells (`elev <= 0`) are seed outlets of a min-heap priority flood keyed by filled height then index. If there are no ocean cells, the single lowest cell is the outlet.
+- Priority-Flood fills depressions: an unvisited neighbour gets `filled = max(elev, current_filled + 1e-3)`.
+- Downstream is the steepest positive descent `(filled[i] − filled[j]) / distMult[k]` on the filled surface; ocean cells have no downstream.
+- Flow accumulation starts at 1 per land cell (`elev > 0`), processed from high to low filled height; each cell adds its accumulation to its downstream cell if that cell is land. Duplicates synced.
 
-## 10. Compatibility and extension guidance
+Generation then runs:
 
-Keep these invariants when continuing the game:
+1. **Two rounds of stream-power carving** (`CARVE_ROUNDS = 2`): run `floodAndFlow`; each land cell with `accum > 1` loses `min(40, 0.45 × accum^0.45)` metres; clamp and sync duplicates.
+2. **Recalibrate land share once more** (channel incision lowers land slightly).
+3. **Final flood/flow** and water assignment per cell (only for land cells `elev > 0`):
+   - **Lake:** if `filled − elev >= 0.3` (`LAKE_MIN_DEPTH`, chosen to survive 0.25 m quantisation), the lake surface is the flat flood level `filled`; if the bed is deeper than `LAKE_MAX_DEPTH = 220`, the bed is raised to `level − 220`; `water = level`. Counted in `lakeCells`.
+   - **River:** otherwise, if `accum >= 50` (`RIVER_MIN`) and `elev > 0.9`: channel depth `clamp(0.8 + 0.4·log2(accum / 50), 0.6, 6)` metres; `water = bank − 0.1` where `bank` is the pre-carve elevation; `elev = max(bank − channel, 0.2)`. Counted in `riverCells`.
+   - Otherwise `water = NO_WATER` (`-99999`).
+4. Sync duplicates, clamp to `[−4200, 5600]`, and return `{ n, elevation: Float32Array, water: Float32Array, stats: { landFraction, lakeCells, riverCells, maxElevation } }`.
 
-- A direction and saved world determine the geography independently of the viewer.
-- Global terrain and painted overrides are sampled through one authoritative definition.
-- Permanent vegetation identity is independent of terrain LOD and chunk visitation order.
-- Coordinate units and the fixed-radius constraint are explicit.
-- Changes to noise, paint precedence, classification thresholds, projection, hash constants, or tree-grid mapping are world-generation changes.
+In the local Node tests, default n=128 generation completed in roughly 275–375 ms and the serialized payload stayed around 520 KB (timing varies by machine; the tests only assert generous upper bounds: generate under 5 s, payload under 700 KB).
 
-Possible future upgrades include spatially indexed dabs, baked edit tiles, continuous biome weights, watershed-aware rivers, and a separate generator version. They are not present in the preserved runtime. Add migrations or retained generators before changing saved-world appearance.
+### 4.5 Grid encoding (`u16q`)
+
+`encodeGrid({ n, elev, water })` returns:
+
+```json
+{
+  "n": 128,
+  "encoding": "u16q",
+  "scale": 0.25,
+  "offset": -4200,
+  "elevation": "<base64>",
+  "water": "<base64>"
+}
+```
+
+- Each buffer has `6·(n+1)²` **little-endian uint16** codes → `12·(n+1)²` bytes → base64. Value = `code × 0.25 − 4200`.
+- Elevation codes are clamped to `0…65534`. Water code `65535` means **no inland water**; any other water code decodes to `code × 0.25 − 4200`.
+- `decodeGrid(encoded)` validates `n` integer 16–192, exact `encoding/scale/offset`, base64 strings whose decoded byte lengths equal `12·(n+1)²`, and rejects elevation code `65535` (throws `Invalid terrain grid.`). Returns `{ n, elev: Float32Array, water: Float32Array }` with `water = NO_WATER` for code 65535.
+- For n=128 each base64 string is 266,256 characters; the pretty-printed `examples/generated-world.planet.json` is 532,877 bytes.
+
+### 4.6 Sampling (`sampleGrid`)
+
+`sampleGrid(grid, d)` finds the dominant cube face (`faceIndex`), projects to `(u,v)` (`faceUV`), scales to grid coordinates `x = (u+1)·n/2`, `y = (v+1)·n/2`, clamps the cell, and bilinearly interpolates the four corners (`face·S² + j0·S + i0` etc.).
+
+- `elev` is the bilinear interpolation of terrain heights.
+- **Water surface reconstruction:** wet corner weights (water `> -90000` and bilinear weight `> 0`) contribute their stored water level; dry corners contribute their own terrain elevation. If any weighted corner is wet, `water` is the weighted average of those values; otherwise `water = NO_WATER`. This makes lake/river edges smooth level sets inside grid cells rather than whole-cell squares, and the reconstructed level meets the ground at dry shores. Because corners are shared across faces via duplicate synchronisation, sampling is continuous across face edges and cube corners.
+- Returns `{ elev, water }`.
+
+## 5. Generator 2 evaluation (`gen2.mjs`)
+
+### 5.1 Base terrain and detail
+
+Given compiled world and unit direction `d`:
+
+- If `_grid` exists: `g = sampleGrid(grid, d)`, `elevBase = g.elev`, `wetLevel = g.water`.
+- Blank-ocean canvas (no grid): `elevBase = −680 + fbm(d, 15, seed+48, 4) × 100`, `wetLevel = NO_WATER`.
+
+```text
+landFactor = smooth((elevBase + 120) / 900)
+mountain   = clamp(elevBase / 3200, 0, 1)
+detailMid  = fbm(d, 48, seed+707, 3) × (5 + 26·mountain) × landFactor
+rough      = fbm(d, 410, seed+608, 3) × 19 × (0.35 + 0.65·landFactor)
+           + fbm(d, 3200, seed+718, 2) × 2.8
+```
+
+Inland-water damping: if any wet corner exists (`hasWet`), `wetBaseDepth = wetLevel − elevBase` and `waterDamp = 1 − 0.9·smooth(wetBaseDepth / 2.4)`, otherwise `waterDamp = 1`:
+
+```text
+h = elevBase + (detailMid + rough) × waterDamp
+```
+
+This calms procedural detail over water and shallow lake beds so carved channels stay submerged, while the water outline follows the smooth reconstructed level.
+
+### 5.2 Stamps and the spatial stroke index
+
+Each saved dab `{ tool, d: [x,y,z], r, s }` uses the same spherical falloff as v1 (`edge = cos(r / RADIUS)`, `a = smooth((dot(d, s.d) − edge) / (1 − edge)) × s`, ignored when `dot <= edge`).
+
+**Spatial index (`gen2.mjs`):** the six cube faces are divided into 4×4 buckets (96 total). For each bucket, the centre direction and conservative angular radius (largest centre-to-corner angle + 1e-9) are precomputed. A stroke is registered in every bucket whose centre is within `stroke radius + bucket radius`; lookup uses `faceIndex(d)` + `faceUV(d)` to select one bucket. Strokes are pushed in original save order, so applicable strokes are visited in original order and the result is identical to naive evaluation (verified by tests, including 1,600 strokes). A manually stripped `_strokeBuckets` (set to null) falls back to scanning all strokes.
+
+Tools (applied in saved order, `rolling`/`ridge` computed lazily only when a land or ocean dab actually applies):
+
+| Tool | Operation |
+|---|---|
+| `land` | `h = mix(h, max(h, sea + 360 + rolling×420 + ridge×1250), a)`, with `rolling = fbm(d, 15, seed+48, 4)`, `ridge = (1 − |fbm(d, 9, seed+216, 4)|)³ × max(0, fbm(d, 4.6, seed+11, 3) + 0.22)` |
+| `ocean` | `h = mix(h, min(h, sea − 420 + rolling×85), a)` |
+| `raise` | `h += a × 850` |
+| `lower` | `h −= a × 850` |
+| `forest`, `grass`, `desert`, `snow` | if `a > BIOME_THRESHOLD` (0.05), record `override = tool`, `weight = a`; later eligible dabs replace earlier ones |
+
+After all strokes, `h = clamp(h, −4200, 6200)`. Land and ocean targets are relative to the current `world.sea` (fixing the v1 absolute-target quirk).
+
+**Inland water present at `d`:** `hasWet && h < wetLevel − 0.03` sets `inlandWater = wetLevel`; otherwise `NO_WATER`. Strokes that raise terrain to/above the wet level locally remove the water. Then:
+
+```text
+water   = max(sea, inlandWater when present, else −Infinity)
+surface = max(h, water)
+```
+
+`water` is the column's water surface (sea level on dry land above sea, sea level over ocean, or the lake/river level), not "h or water". Rendering/colour checks `f.water > f.h` to detect flooded columns.
+
+### 5.3 Climate
+
+`lat = |d.y|`:
+
+```text
+temperature = clamp(0.98 − lat^1.3 × 1.0 − max(h − sea, 0) / 7600
+                    + fbm(d, 4.5, seed+34, 3) × 0.13, 0, 1)
+
+east        = unit(cross((0,1,0), d))  ≈ unit(d[2], 0, −d[0]);
+              falls back to (1,0,0) when hypot(d[2], d[0]) < 0.08 (near poles)
+upwind      = unit(d − east × 0.07)
+rainShadow  = clamp((elevBase − sampleGrid(grid, upwind).elev) / 1400, −0.18, 0.36)
+              (0 when there is no grid)
+moisture    = clamp(0.12 + fbm(d, 3.4, seed+990, 4) × 0.9
+                    + 0.30 × cos(lat × π × 2.5) − rainShadow, −1, 1)
+```
+
+These are dimensionless artistic controls (not °C or rainfall). They give cold poles and high altitudes, subtropical dry bands, temperate/tropical moisture, and a simplified east-to-west prevailing-wind rain shadow.
+
+### 5.4 Continuous biome weights and classification
+
+`landWeights(temperature, moisture)` returns non-negative weights for the six land biomes:
+
+```text
+polar   = 1 − smooth((temperature − 0.04) / 0.085)
+cold    = 1 − smooth((temperature − 0.16) / 0.13)
+open    = (1 − polar)(1 − cold)
+warm    = 1 − cold
+arid    = 1 − smooth((moisture + 0.36) / 0.36)
+humid   = smooth((moisture − 0.03) / 0.24)
+hot     = smooth((temperature − 0.46) / 0.22)
+tropical= smooth((temperature − 0.72) / 0.16)
+
+desertFactor = arid × (1 − 0.7·tropical)
+wSnow    = polar
+wTundra  = (1 − polar)·cold
+wDesert  = open·desertFactor
+wForest  = open·(1 − desertFactor)·humid
+dryOpen  = open·(1 − desertFactor)·(1 − humid)
+wSavanna = dryOpen·hot
+wGrass   = dryOpen·(1 − hot) + (open + wTundra)·1e-6 + warm·1e-9
+```
+
+`strongestBiome` picks the first maximum in `LAND_BIOMES` order `['forest','grass','desert','snow','tundra','savanna']` (ties keep the earlier entry).
+
+Classification order in `fieldV2`:
+
+1. `h < sea` → `ocean`
+2. inland water present and `inlandWater > h` → `lake`
+3. `h − sea < 24` → `shore`
+4. otherwise `strongestBiome(landWeights(temperature, moisture))`
+5. **biome paint override:** if an eligible biome dab was recorded (`a > 0.05`, later dab replaces earlier) and `h > sea + 28` and the biome is not `ocean` or `lake`, set `biome = override`. There is only one threshold (0.05) and no second weight gate; the 24–28 m shore band and submerged/inland-water samples cannot be overridden.
+
+Returned generator-2 sample:
+
+```text
+{ h, surface: max(h, water), biome, temperature, moisture, rough, water }
+```
+
+Generator-1 samples keep exactly the old six-key shape `{ h, surface, biome, temperature, moisture, rough }` (no `water`).
+
+### 5.5 Terrain colours (`terrainColorV2`)
+
+`sRGB` palette bytes converted with the standard transfer curve (`PALETTE` in `gen2.mjs`):
+
+| Key | sRGB bytes | Notes |
+|---|---|---|
+| `deep` | `(10,36,57)` | ocean |
+| `mid` | `(17,73,101)` | ocean / lake |
+| `shallow` | `(38,127,132)` | ocean / lake |
+| `shoal` | `(104,164,152)` | new shoreline/lake tint |
+| `sand` | `(182,158,106)` | shore fringe |
+| `forest` | `(38,82,43)` | dense forest |
+| `grass` | `(105,144,72)` | grass |
+| `desert` | `(179,138,82)` | (v1 used 191,142,77) |
+| `snow` | `(210,226,231)` | snow |
+| `rock` | `(113,109,101)` | high ground |
+| `tundra` | `(128,138,118)` | new |
+| `savanna` | `(154,143,88)` | new |
+| `sparse` | `(118,137,82)` | new, sparse forest tone |
+
+- **Flooded samples (`f.water > f.h`):**
+  - Ocean (`f.water <= sea + 1e-9`): `depth = f.water − h`, `q = clamp(depth/800, 0, 1)`; `low = mix(shoal, shallow, smooth(depth/18))`; `q < 0.35` blends `low → mid`, otherwise `mid → deep`.
+  - Lakes/rivers: `q = clamp(depth/110, 0, 1)`; `low = mix(shoal, shallow, smooth(depth/5))`; `c = mix(low, mid, q)`.
+- **Land:** normalize the six `landWeights` and blend their palette colours, using `forestTone = mix(sparse, forest, 0.35 + 0.65·treeDensity(seed, d))` as the forest base. Then:
+  - shore fringe: `shoreBlend = 1 − smooth((hRel − 8)/62)` blends toward `sand` by `shoreBlend × 0.82` (`hRel = h − sea`);
+  - rock: `rock = clamp((hRel − 1400)/1800, 0, 0.82)`, blended by `rock × (1 − snowShare)` only when `snowShare < 0.6`;
+  - high snow: `hRel > 2700` blends toward `snow` by `smooth((hRel − 2700)/1400)`.
+- **Detail shading (all samples):** multiply RGB by `1 + fbm(d, 80, seed+309, 3) × 0.35 + rough × 0.003`, clamp to `[0, 1]`.
+
+The GPU material used for generator-2 terrain reuses these same weights/palette rules per fragment (see [05-RENDERING-AND-CAMERAS.md](05-RENDERING-AND-CAMERAS.md)); generator-1 terrain stays vertex-coloured with the legacy palette.
+
+### 5.6 Trees and canopy density (generator 2)
+
+`treeDensity(seed, d) = clamp(0.62 + fbm(d, 22, seed + 140, 3) × 1.4, 0.1, 1)` — low-frequency canopy density used both for tree occupancy and forest colour.
+
+`treeAtV2(compiled, face, x, y, grid = 16384)` uses the same permanent per-face 16,384² candidate lattice and jitter as v1:
+
+```text
+a = hash(x,y,face, seed+101); b = hash(x,y,face, seed+102)
+u = -1 + 2(x + 0.1 + 0.8a)/grid; v = -1 + 2(y + 0.1 + 0.8b)/grid
+d = faceDirection(face, u, v)
+f = fieldV2(compiled, d)
+```
+
+Rejected unless `f.biome === 'forest'`, `f.h >= sea + 35` (code rejects `f.h < sea + 35`), `f.water <= f.h + 0.01` (no inland water), and `hash(x,y,face, seed+103) <= 0.85 × treeDensity(seed, d)`. Accepted candidates return `{ id: "face:x:y", d, h: f.h, size: 3.5 + hash(..., seed+104) × 7, shade: hash(..., seed+105) }`.
+
+At `grid = 16384` the nominal cube-plane cell size is about 12.2 m; surface spacing varies with projection. Occupancy varies with forest biome and canopy density (0.1–1).
+
+## 6. Generator 1 — preserved legacy recipe (`v1.mjs`, locked)
+
+`v1.mjs` is the exact original evaluator kept bit-for-bit compatible (validated by `tests/v1-golden.test.mjs` against `tests/v1-golden.json` for field, colour, and tree cells). Do not edit its semantics.
+
+- Base: `continent = fbm(d, 2.65, seed, 5)`, `rolling = fbm(d, 15, seed+48, 4)`, `ridge = (1 − |fbm(d, 9, seed+216, 4)|)³ × max(0, fbm(d, 4.6, seed+11, 3) + 0.22)`.
+  - `generated`: `h = (continent + 0.035)×3800 + rolling×350 + ridge×1900`
+  - blank ocean: `h = −680 + rolling×100`
+- Strokes in saved order: `land` → `mix(h, max(h, 360 + rolling×420 + ridge×1250), a)`; `ocean` → `mix(h, min(h, −420 + rolling×85), a)`; `raise`/`lower` ±`a×850` (note targets are absolute, not sea-relative); biome tools record override when `a > 0.20`.
+- `rough = fbm(d, 410, seed+608, 3)×19 + fbm(d, 3200, seed+718, 2)×2.8` is added **after** strokes; `h = clamp(h + rough, −4200, 6200)`.
+- Climate: `temperature = 1 − |d.y|×0.88 − max(h,0)/4600 + fbm(d, 5, seed+34, 3)×0.16`; `moisture = fbm(d, 6.4, seed+990, 4) + 0.12`.
+- Biomes: `h < sea` ocean; `h − sea < 28` shore; `temperature < 0.18` snow; `moisture < −0.12 && temperature > 0.46` desert; `moisture > 0.025` forest; else grass. Override applied only if `h > sea + 28 && weight > 0.22` (the old double-threshold quirk, LP-08, is intentionally preserved for generator 1).
+- Colour palette: deep(10,36,57), mid(17,73,101), shallow(38,127,132), sand(182,158,106), forest(38,82,43), grass(105,144,72), desert(191,142,77), snow(210,226,231), rock(113,109,101); rock blend above 1100 m, snow blend above 2300 m (absolute height, not sea-relative); same detail multiplier formula.
+- Trees: `treeAt` accepts only forest biome, `h >= sea + 35`, and `hash(x,y,face, seed+103) <= 0.76` (no canopy density, no inland water check).
+- `compileWorld` v1 computes `edge` only; `field` returns the six-key sample.
+
+Legacy files (format v1) are accepted by `validateWorld` and canonicalised to a format-v2 record with `generator: 1`, default `settings`, `grid: null`. The generator-1 recipe is then evaluated unchanged (except that imported near-unit brush directions are normalized — see below).
+
+## 7. UI stroke sampling
+
+`game.mjs` `addDab()` interpolates along the sphere between successive pointer hits: spacing step `0.21 × brushRadius / RADIUS` radians; if the angular gap between the last dab and the new hit is larger than one step, it inserts `ceil(angle / step)` dabs via great-circle `slerpDirection(last.d, hit, i/total)`, with the last dab exactly at the hit. The total saved dabs are capped at `MAX_STROKES = 1600`; dabs beyond the cap are skipped. One pointer drag commits as one undoable world replacement (and its dabs are passed as `dirtyCaps` to the terrain manager).
+
+## 8. Compatibility rules
+
+- **Generator 1 is frozen.** Its noise constants, brush interpretation, thresholds, palette, and tree rule must not change; `tests/v1-golden.test.mjs` guards this.
+- **Format version vs generator vs app version.** `version` is the file-format version (now 2); `generator` selects the recipe (1 legacy, 2 grid); `package.json` version (0.2.0) is the application release. They are independent.
+- **Generator 2 worlds bake only the coarse geography.** The saved grid pins the n×n cube-sphere terrain and water (so grid generation changes only affect newly generated worlds), but the sampled world still depends on the current generator-2 detail noise, stroke interpretation, climate formulas, colour, and tree rules. Changing those semantics is a generator change: bump the generator or format and provide migration/compatibility tests.
+- **Import normalises directions.** `validateWorld` uses `normalizeDirection`: a direction whose length is within 1e-9 of 1 is kept bit-identical (protecting existing v1 golden worlds); any other accepted length in `[0.9, 1.1]` is normalized. This applies to both formats and fixes LP-09.
+- **Never silently reinterpret old worlds.** Preserve the 100 km radius, metre coordinates, cube-face mapping, and hash constants. Add migrations explicitly.
+
+## 9. Notes and known discrepancies
+
+- The design document mentions a `h = min(h, water − 0.4)` clamp before classification for inland water; the implemented code instead keeps the carved terrain height as `h` and derives `surface`/`water` from `wetLevel` when `h < wetLevel − 0.03`. The tests assert smooth shore reconstruction and lake rendering; treat the implemented equations above as authoritative.
+- The design document's climate constants were stated as tunable targets; the implemented constants are those listed in §5.3.
+- Palette keys inherited from v1 mostly match the old bytes, except `desert` (v1 `191,142,77`; generator 2 `179,138,82`).
+- Generator-2 biome override requires `h > sea + 28`; `shore` covers `h − sea < 24`, leaving a 24–28 m coastal band that cannot be biome-painted (same `+28` gate as v1, but with a single 0.05 strength threshold instead of the old 0.20/0.22 pair).
+- UI land slider exposes 10–80% while the format and `normalizeSettings` accept 0.05–0.9; the UI clamps imported/generated settings into its 10–80 display range.

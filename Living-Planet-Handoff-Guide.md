@@ -1,8 +1,10 @@
-# Living Planet — Complete Handoff Guide
+# Living Planet — Complete Handoff Guide (legacy v0.1 reading copy)
 
-**Game baseline:** v0.1.0 · **Handoff edition:** 1 · **Date:** December 5, 2026
+**Game baseline described below:** v0.1.0 · **Handoff edition:** 1 · **Date:** December 5, 2026
 
-This is the consolidated reading copy of the handoff documentation. The complete ZIP also includes the original and offline HTML prototypes, exact source, pinned renderer dependency, fixtures, schema, and verification tools. Relative source links work when this document is opened at the root of the extracted package. The current user choices are **Three.js and a 100 km radius**.
+> **Note (2026-12-15):** This combined file is a **legacy v0.1 handoff reading copy** preserved for historical context. The current code is **v0.2.0 (world generation v2)** with format v2 saves, generator 2 (baked grid, hydrology, lakes/rivers, blended biomes, shader), generator 1 legacy compatibility, worker terrain/tree pipeline, and browser QA tooling. Those changes are documented in the individual guides under `docs/` (01–12), `VERSION-NOTES.md`, `README.md`, and `verification/VERIFICATION-REPORT.md`; where this reading copy conflicts with the source or individual guides, the current code and individual guides are authoritative.
+
+This was the consolidated reading copy of the v0.1 handoff documentation. The complete ZIP also includes the original and offline HTML prototypes, exact source, pinned renderer dependency, fixtures, schema, and verification tools. Relative source links work when this document is opened at the root of the extracted package. The current user choices remain **Three.js and a 100 km radius**.
 
 ## Contents
 1. [Living Planet — Complete Agent Handoff](START_HERE.md)

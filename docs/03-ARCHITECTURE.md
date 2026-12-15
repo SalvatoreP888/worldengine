@@ -1,159 +1,205 @@
-# Architecture — exact v0.1 implementation
+# Architecture — Living Planet v0.2.0 (world generation v2)
 
-This document describes the source preserved in `project/`, not the broader game envisioned in the historical planning document. The supported design baseline is **Three.js 0.160.1, a 100,000 meter radius, a creator view, a survey camera, and a versioned procedural world**. The code is ordinary browser JavaScript ES modules. It is not TypeScript, Vite, Unreal, Electron, WebGPU, or a finished animal game.
-
-All implementation statements below refer to the included source. Proposed changes are explicitly identified as future work.
+This document describes the canonical source in `project/`. The stack is **Three.js 0.160.1, a fixed 100,000 m radius planet, vanilla JavaScript ES modules, and module Web Workers**. It is not TypeScript, Vite, React, Unreal, Electron, WebGPU, or a finished animal game. All implementation statements refer to the code under `project/src/`; proposed changes are explicitly marked as future work.
 
 ## Source map
 
 | File | Responsibility | Useful entry points |
 |---|---|---|
-| [project/package.json](../project/package.json) | Project metadata, the pinned dependency, Node launch/test commands | `dependencies.three`, `scripts.start`, `scripts.test` |
-| [project/index.html](../project/index.html) | DOM interface, local Three.js import map, startup error surface | `#viewport`, `#panel`, `#loading`, dynamic import of `game.mjs` |
-| [project/src/world.mjs](../project/src/world.mjs) | Renderer-independent procedural definition, sphere coordinates, brush records, validation, tree placement | `newWorld`, `compileWorld`, `field`, `treeAt`, `validateWorld` |
-| [project/src/game.mjs](../project/src/game.mjs) | Scene, terrain meshes, detail selection, trees, cameras, input, local saves, UI wiring | `meshFor`, `selectTiles`, `updateCamera`, `replaceWorld`, `tick` |
-| [project/src/style.css](../project/src/style.css) | Compact creator interface, responsive layout, visibility and feedback styles | `.panel`, `.status`, `.move-pad`, `.hide` |
-| [project/server.mjs](../project/server.mjs) | Small static HTTP server for local development | HTTP request handler and `PORT` |
-| [project/tests/world.test.mjs](../project/tests/world.test.mjs) | Node tests of the pure world model | Nine `node:test` cases |
-| [prototype/Living_Planet_v0.1.html](../prototype/Living_Planet_v0.1.html) | Convenience single-file distribution with inline app code and remote Three.js imports | Dynamic CDN import and fallback |
+| `project/package.json` | Version `0.2.0`, pinned `three@0.160.1`, `start`/`test` scripts | `scripts.start`, `scripts.test` |
+| `project/server.mjs` | Loopback static HTTP dev server | `PORT` |
+| `project/index.html` | DOM: viewport, top actions, creator panel (brushes, seed/land/style controls, sea/sun, undo/redo), HUD, move pad, loading overlay, import map | `#seed`, `#random-seed`, `#land`, `#style`, `#generate`, `#blank`, `#loading` |
+| `project/src/core.mjs` | Constants (`RADIUS=100000`, `VERSION=2`, `GENERATOR=2`), clamp/mix/smooth/unit/dot, `hash`/`noise`/`fbm`, cube-face addressing (`faceDirection`, `faceUV`, `faceIndex`, `tileBounds`), `normalizeDirection`, base64, `slerpDirection` | pure math/shared helpers |
+| `project/src/v1.mjs` | Locked legacy generator 1 evaluator: original field, colour, trees, compile | `field`, `terrainColor`, `treeAt`, `compileWorld` |
+| `project/src/grid.mjs` | Generator-2 grid topology (neighbours, duplicate sync), raw recipe, land calibration, thermal erosion, priority-flood + flow accumulation + stream-power carving, lakes/rivers, `u16q` encode/decode, bilinear `sampleGrid` | `generateGrid`, `encodeGrid`, `decodeGrid`, `sampleGrid`, `buildNeighbors` |
+| `project/src/gen2.mjs` | Generator-2 evaluation: grid + detail + water damping, spatial stroke index, strokes, climate/rain shadow, continuous `landWeights`, biome classification, `terrainColorV2`, `treeDensity`, `treeAtV2` | `fieldV2`, `terrainColorV2`, `treeAtV2`, `buildStrokeIndex`, `treeDensity` |
+| `project/src/world.mjs` | Public world facade: constants, `newWorld`, `generateWorld`, `makeStroke`, `compileWorld`, dispatching `field`/`terrainColor`/`treeAt`, `validateWorld`, grid validation | renderer-independent API |
+| `project/src/terrain-core.mjs` | Pure tile geometry data (`TILE_N = 32`: 33×33 samples + 128 skirt vertices = 1217 vertices, 6912 indices): `tileDesc`/`rootTiles`, `buildTileData` (positions, colours, indices, analytic normals, gen2 colour attributes), `buildTreePatchData`, `createTileBounds`, `tilesIntersectCaps` | shared by worker, fallback, tests |
+| `project/src/terrain-material.mjs` | Materials: legacy vertex-colour `MeshStandardMaterial` and generator-2 per-fragment colour shader material (`createGen2Material(sea)`) | shader injection through `onBeforeCompile` |
+| `project/src/terrain.worker.mjs` | Module worker: `world`/`build`/`trees` messages, compiles world per revision, transfers tile buffers and tree lists | `handleWorld`, `handleBuild`, `handleTrees` |
+| `project/src/terrain.mjs` | `TerrainManager`: quadtree selection, worker pool, revision-tagged pending→active swap, dirty-cap geometry reuse, material choice per revision, off-thread tree requests, main-thread fallback, stats | `setWorld`, `update`, `requestTreePatch`, `visibleMeshes`, `stats`, `dispose` |
+| `project/src/game.mjs` | Three.js scene, cameras, input/editing, generator controls, tree instancing, saves/import/export, UI wiring, loading overlay, `window.planetDebug` | `replaceWorld`, `generateFromSeed`, `updateTrees`, `tick` |
+| `project/src/style.css` | Compact creator UI, generator control styles, responsive rules | `.panel`, `.status`, `.seed-row`, `.field-row`, `.hide` |
+| `project/tests/` | Node tests: `world`, `gen2`, `grid`, `terrain`, `v1-golden` (+ `v1-golden.json`) | see doc 10 |
+| `prototype/Living_Planet_v0.1.html` | Preserved original single-file distribution (v0.1 code, CDN Three.js) | historical |
 
-The project sources are the maintainable implementation. The standalone HTML is a distribution snapshot; changes to it do not automatically update the project and vice versa.
+The `project/` sources are the maintainable implementation. Standalone HTML files are distribution snapshots produced by `tools/build-standalone.mjs`; edits there do not update the source and vice versa.
 
-## Runtime boundaries
+## Data flow overview
+
+```text
+world record (canonical v2 JSON, serializable)
+   │  newWorld / generateWorld / validateWorld
+   ▼
+compileWorld(world) ─── generator 1 ──▶ v1.compileWorld (strokes + edge)
+   │                                    v1.field / v1.terrainColor / v1.treeAt
+   └── generator 2 ──▶ strokes + edge, decoded grid (_grid, WeakMap-cached per encoded object),
+                       spatial stroke buckets (_strokeBuckets)
+                       gen2.fieldV2 / terrainColorV2 / treeAtV2 / treeDensity
+   │
+   ├── TerrainManager.setWorld(compiled, { dirtyCaps })
+   │      serializableWorld(compiled) (drops _keys, strips edge) ──▶ workers
+   │      worker compiles its own copy; buildTileData(compiled, tile)
+   │      tile payload {positions, colors, indices, normals, gen2 attributes?}
+   │      ◀── transferred buffers; main thread creates BufferGeometry
+   │      pending revision → atomic swap → active meshes
+   │
+   ├── tree requests: TerrainManager.requestTreePatch(tile) ──▶ workers buildTreePatchData
+   │      ◀── { d, h, size, shade } lists → game.mjs InstancedMesh groups
+   │
+   └── picking/sampling/HUD use compiled via field(...); planetDebug exposes state
+```
 
 ### Authoritative world
 
-The mutable `world` record holds the world name, version, fixed radius, seed, generated/blank flag, sea level, and ordered paint dabs. It has no Three.js objects, meshes, GPU buffers, DOM nodes, or class instances. `newWorld()` constructs this serializable record.
+`world` is the mutable canonical v2 record: `version`, `generator`, `radius`, `name`, `seed`, `generated`, `sea`, `settings`, `grid`, `strokes`. It holds no Three.js objects, GPU buffers, DOM nodes, or functions. For generator 2 generated worlds, `grid` is the baked, quantised elevation/water grid (`u16q` base64) that pins the coarse geography in the save.
 
-`compiled` is a derived copy created by `compileWorld(world)`. It precomputes each dab's spherical cutoff, `edge = cos(r / RADIUS)`. The renderer and tree sampler read this copy. Save/export writes `world`, which does not contain those cached cutoff values.
+`compiled` is a derived copy produced by `compileWorld(world)`. It never mutates the input. For generator 2 it contains the decoded grid `_grid` (decoded once per encoded grid object via a `WeakMap`, so stroke edits that keep the same grid object share it), each stroke's `edge = cos(r/RADIUS)`, and the spatial stroke index `_strokeBuckets`. For generator 1 it contains the legacy compiled copy with per-stroke `edge`. Save/export writes `world`, never `compiled`.
 
-`field(compiled, direction)` is the authoritative terrain/biome query. The direction is intended to be a unit vector from the planet center. Its result includes underlying terrain height `h`, the height `surface` used by rendering and the survey camera, biome, temperature approximation, moisture approximation, and fine roughness. See [World generation](04-WORLD-GENERATION.md) for exact equations.
+`field(compiled, d)` is the authoritative terrain query, dispatching on `generator`:
 
-**Source:** [world.mjs](../project/src/world.mjs), `newWorld`, `compileWorld`, `field`; [game.mjs](../project/src/game.mjs), `world`, `compiled`.
+- Generator 1 returns `{ h, surface, biome, temperature, moisture, rough }` with four land biomes plus shore/ocean.
+- Generator 2 returns `{ h, surface, biome, temperature, moisture, rough, water }` with six continuous-weight land biomes plus shore/ocean/lake and inland water.
 
-### Disposable rendering
+**Source:** `world.mjs` (`newWorld`, `generateWorld`, `compileWorld`, `field`, `terrainColor`, `treeAt`, `validateWorld`); `gen2.mjs`; `v1.mjs`; `grid.mjs`.
 
-Terrain `BufferGeometry`, vertex colors, computed normals, instanced tree transforms, selection queues, and the mesh cache are derived presentation data. Rebuilding these does not itself alter the saved world. The authoritative world can be evaluated without installing Three.js, which is why the Node tests can run independently of WebGL.
+### Disposable rendering and workers
 
-The initial separation is useful but incomplete: scene management, input, persistence, UI, and cameras all live in a single `game.mjs` module. Their responsibilities are functionally separated inside that file rather than enforced through separate modules.
+`BufferGeometry` attributes (positions, colors, indices, normals, generator-2 colour inputs `aH/aWater/aTemp/aMoist/aDensity/aDetail`), materials, meshes, worker pools, pending/active revision state, tree instances, selection queues, and caches are derived presentation data. Rebuilding them does not alter the saved world. The pure world/grid/tile modules import no Three.js or DOM code, so Node tests run without a GPU.
 
-### Transient application state
+### Transient application state (not persisted)
 
-The following values are not persisted by v0.1:
+- Orbit/survey camera position, orientation, altitude, current mode, held keys.
+- Sun angle, brush tool/radius/strength, Rotate toggle, panel visibility, renderer settings.
+- Seed/Land/Style control values before Generate/Blank ocean writes them into a world.
+- Undo/redo stacks (in-memory snapshots; up to 35), uncommitted gestures.
+- Terrain/tree caches, worker jobs, pending revisions, frame counters, HUD values.
+- Bird/animal entities, object-removal exceptions, ecology, bookmarks (do not exist yet).
 
-- Orbit and survey camera position, orientation, altitude, current mode, or movement keys.
-- Sun angle, brush radius, selected tool, brush strength, panel visibility, or renderer settings.
-- Undo/redo stacks, uncommitted gestures, mesh/tree caches, animation frame counters, or performance display values.
-- Bird/animal entities, object-removal exceptions, ecological time, and bookmarks; those systems do not exist yet.
+**Source:** `game.mjs` module state, `save`, `exportWorld`, `setMode`, `syncUI`.
 
-**Source:** [game.mjs](../project/src/game.mjs), module-level state, `save`, `exportWorld`, `setMode`.
-
-## Coordinate contract
+## Coordinate contract (unchanged 100 km radius)
 
 | Quantity | Representation | Meaning |
 |---|---|---|
-| Base radius | `RADIUS = 100000` | Meters from planet center to the base reference sphere |
-| Sea level | `world.sea` | Meter offset from the base radius |
-| Terrain height | `field(...).h` | Meter offset, clamped to −4,200 through +6,200 |
-| Visible surface | `field(...).surface` | `max(h, sea)`; submerged terrain is rendered at the water surface |
-| Geographic direction | `[x, y, z]` or normalized `Vector3` | Unit vector pointing from center to surface location |
-| Canonical position | `direction * (RADIUS + height)` | Global planet-centered position in meters |
-| Terrain tile center | `tile.center` | Base-sphere center of the tile, without terrain elevation |
-| Terrain vertex coordinates | Global sampled position minus tile center | Local `Float32BufferAttribute` coordinates |
-| Render origin | `origin = worldEye` | Global camera position, updated every frame |
-| Rendered tile position | `tile.center - origin` | Camera-relative placement of a local terrain mesh |
-| Three.js camera position | `(0,0,0)` | All scene content is positioned relative to the camera origin |
+| Base radius | `RADIUS = 100000` | Metres from planet centre to base sphere |
+| Sea level | `world.sea` | Metre offset from base radius |
+| Terrain height `h` | `field(...).h` | Metre offset, clamped `[-4200, 6200]` |
+| Water level `water` | Generator 2 `field(...).water` | Column water surface: sea level, or lake/river level where inland water exists |
+| Visible surface `surface` | `field(...).surface` | `max(h, water)` (`max(h, sea)` for generator 1) |
+| Geographic direction | `[x, y, z]` or normalized `Vector3` | Unit vector from planet centre |
+| Canonical position | `direction × (RADIUS + height)` | Planet-centred metres |
+| Grid vertices | `face·S² + j·S + i`, `S = n+1`, `u = −1 + 2i/n`, `v = −1 + 2j/n` | Generator 2 cube-sphere grid addressing |
+| Stroke / tree grids | Angles in radians; `TREE_GRID = 16384` per face | See docs 04 |
+| Tile centre | `tile.center = d × RADIUS` | Base-sphere tile centre |
+| Tile local vertex | `d × (RADIUS + surface) − tile.center` | Local `Float32` coordinates |
+| Render origin | `origin = worldEye` | Global camera position updated each frame |
+| Rendered mesh position | `tile.center − origin` | Camera-relative placement |
+| Three.js camera position | `(0, 0, 0)` | Scene is positioned around the camera |
 
-The code performs planet mathematics in JavaScript numbers and uploads local terrain coordinates as float arrays. It does not store a full dense planet mesh. Camera-relative placement is a precision strategy; it is not proof that every downstream effect or physics system is already precision-safe.
-
-In the current display convention, positive Y is north; latitude is `asin(y)` and longitude is `atan2(x, z)`. Zero longitude points toward positive Z, with positive longitude toward positive X. The six cube faces have their own fixed addressing convention described in the world-generation document.
-
-**Source:** [world.mjs](../project/src/world.mjs), `RADIUS`, `faceDirection`; [game.mjs](../project/src/game.mjs), `tileDesc`, `meshFor`, `updateCamera`, `tick`.
+Planet maths runs in JS doubles; vertex buffers are float32. Positive Y is north; latitude `asin(y)`, longitude `atan2(x, z)`; zero longitude toward +Z, positive toward +X. The six cube faces use the fixed table in doc 04. Camera-relative placement is a float32 precision strategy, not proof that every future effect/physics system is precision-safe.
 
 ## Startup sequence
 
-1. `index.html` establishes the interface and import map, then dynamically imports `src/game.mjs`.
-2. `game.mjs` creates a default blank world and attempts to read `living-planet-world-v1` from `localStorage`.
-3. A saved record is parsed and passed through `validateWorld`. Any startup storage/parse/validation error is swallowed; the default world remains.
-4. The accepted world is compiled into precomputed dab records.
-5. The renderer, camera, lighting, terrain group, vegetation group, atmosphere, stars, and brush cursor are created.
-6. Event handlers are wired to the existing DOM.
-7. `resize()`, `syncUI()`, and `updateCamera(0)` establish the initial state.
-8. `resetTiles()` immediately builds six coarse root tiles. `selectTiles()` requests further detail where appropriate.
-9. The loading screen is hidden and `requestAnimationFrame(tick)` begins.
+1. `index.html` builds the DOM (including new `#seed`, `#random-seed`, `#land`, `#style` controls) and imports `src/game.mjs` via the import map (`three` → local `node_modules/three/build/three.module.js`). Import failures are written into `#loading-msg`/`#loading-error`.
+2. `readStoredWorld()` reads `living-planet-world-v2`; if absent, reads legacy `living-planet-world-v1`; parses and validates through `validateWorld` (v1 input becomes canonical v2 generator 1). On failure it copies raw text to `<key>-backup` and returns a fresh v2 blank world (`newWorld()`) plus a boot toast.
+3. `compileWorld(world)` builds derived data and undo/redo stacks start empty.
+4. Scene, renderer, lights, atmosphere, stars, cursor, `planet`/`vegetation` groups, and `new TerrainManager({ group: planet })` are created. Workers are module workers from `terrain.worker.mjs` (or injected `createWorker`); default count is `clamp(hardwareConcurrency − 1, 1, 4)`, max 16. If `globalThis.__LP_WORKER_SOURCE__` is a non-empty string (standalone HTML builder), a Blob URL module worker is created from that embedded source; otherwise the relative module URL is used.
+5. Event handlers are wired; `resize()`, `syncUI()`, `updateCamera(0)` establish initial state.
+6. `terrain.setWorld(compiled, { dirtyCaps: null })` starts a full revision (revision 1) with the legacy or gen2 material chosen from the world.
+7. `tick` starts via `requestAnimationFrame`; the loading overlay hides when `terrain.stats.visible > 0` (or after 8 s) and then shows any boot toast.
 
-The initial loading state ends before all desired refined terrain is available. Detail is progressively generated afterward. The dynamic import catch in HTML reports startup/import failures; it is not a general exception boundary for later animation callbacks.
+**Source:** `index.html`; `game.mjs` top-level startup, `readStoredWorld`, `tick`; `terrain.mjs` constructor/`setWorld`.
 
-**Source:** [index.html](../project/index.html), module script; [game.mjs](../project/src/game.mjs), top-level initialization and end-of-module startup calls.
+## Update loop (`tick(now)`)
 
-## Update loop
+1. Schedule next animation frame.
+2. Compute `rawDt = max(0.0001, (now − prev)/1000)`; simulation `dt = clamp(rawDt, 0.001, 0.05)`.
+3. Update displayed FPS from `frameMs = 0.8·frameMs + 0.2·min(rawDt, 2)·1000` (unclamped frame interval up to a 2 s cap; LP-07 fix).
+4. `updateCamera(dt)` — advance orbit/survey camera, compute `origin = worldEye`, position camera at zero, move atmosphere/stars/tree groups.
+5. `terrain.update(worldEye, mode, origin, now)` — update eye/origin/mode; mark selection dirty on camera change; run selection when dirty and interval elapsed (50 ms fast cadence in survey/camera-changing/unresolved states, 180 ms otherwise); dispatch queued tile jobs to idle workers; process bounded main-thread fallback queue; attempt pending→active swap; prune caches; reposition active meshes to `center − origin`.
+6. `updateTrees(now)` — throttled to 140 ms; selects nearby level-10 tree patches, requests missing patches from workers when terrain is settled (`pending === 0 && resolved`), builds/removes instanced groups, counts trees.
+7. Rebuild brush ring every third frame when the cursor is active.
+8. `renderer.render(scene, camera)`.
+9. First time terrain is visible (or after 8 s boot timeout), hide loading overlay and show boot toast.
+10. Every 300 ms update HUD: mode, altitude above sampled surface, lat/lon, tile count (+ tree count when visible), FPS, save status.
 
-The `tick(now)` frame performs these operations in order:
+World generation (**Generate/Random**) is separate from the frame loop: it runs synchronously on the main thread after a one-frame loading overlay (`nextPaint()`), so the UI is blocked for the duration of the bake (tests measured roughly 0.3–0.4 s for default n=128 in Node; browser timings vary).
 
-1. Schedules the next animation frame.
-2. Computes frame delta and clamps it to 0.001–0.05 seconds.
-3. Updates the smoothed displayed FPS estimate.
-4. Advances the camera and repositions camera-relative objects.
-5. Reconsiders terrain selection when at least 180 ms has elapsed and either the scene is dirty or survey mode is active.
-6. Processes up to four queued terrain meshes, stopping after a completed mesh once elapsed work exceeds 10 ms.
-7. Updates nearby tree patches, itself throttled to 160 ms.
-8. Rebuilds the visible brush ring every third frame when necessary.
-9. Renders the scene.
-10. Updates the HUD when at least 300 ms has elapsed.
+**Source:** `game.mjs` `tick`, `updateTrees`, `generateFromSeed`; `terrain.mjs` `update`.
 
-These are main-thread operations. There are no Web Workers, transferable mesh buffers, asynchronous generator jobs, or background terrain revisions in v0.1. A 10 ms check after an indivisible mesh build cannot guarantee a 10 ms worst-case generation budget. The displayed FPS also derives from the clamped simulation delta, so it is unsuitable as a production benchmark.
+## Terrain pipeline and revision flow
 
-**Source:** [game.mjs](../project/src/game.mjs), `tick`, `processTiles`, `updateTrees`.
+`TerrainManager` owns all terrain meshes:
+
+1. **`setWorld(compiled, { dirtyCaps })`** creates a new monotonically increasing revision. It never clears or hides active terrain. Any previous pending revision is discarded (geometries shared with active are preserved); unfinished tiles of the active revision are abandoned; busy worker flags are reset. Workers receive `{ type: 'world', revision, world: serializableWorld(compiled) }`.
+2. **Material per revision:** generator 1 uses the shared legacy vertex-coloured `MeshStandardMaterial` (vertexColors, roughness 0.96, metalness 0); generator 2 creates a fresh `createGen2Material(sea)` with the per-fragment palette shader and `uSea`. A caller-supplied `material` overrides both. Owned materials are disposed when their revision is discarded.
+3. **Dirty-cap reuse:** when an active revision exists and `dirtyCaps` is a non-empty array of `{ d, r }` (brush centre + radius in metres), every ready active tile whose conservative spherical bounds do **not** intersect any cap is carried into the pending revision as `state: 'ready'`, sharing the same `BufferGeometry` (`carried: true`). Tiles intersecting a cap, and the six roots (always requested; reused roots resolve immediately if carried), are rebuilt. Without dirtyCaps (Generate, import, undo/redo, sea-level change, boot) the revision is a full rebuild.
+4. **Workers build tiles** with `buildTileData` (positions, vertex colours, indices, analytic normals, generator-2 colour attributes), transfer the typed-array buffers back, and main thread integrates payloads matching the revision/job id/descriptor into `BufferGeometry` (attributes: position, color, index, normal, plus `aH`, `aWater`, `aTemp`, `aMoist`, `aDensity`, `aDetail` for gen2). Payloads without normals fall back to `computeVertexNormals`.
+5. **Selection** builds a deterministic ideal quadtree plan from camera + world (`_buildPlan`): each candidate must pass the horizon/angular gate (`front > horizon − angular − 0.12`, `MAX_LEVEL = 15`) and split when `width / actualDist > SPLIT_THRESHOLD (0.26)` (survey mode near the camera probes `field.surface` for the tile-centre distance); wanted leaves are split in priority order (highest score, id tie-break) while the leaf count stays ≤ `MAX_VISIBLE = 420` (+3 leaves per split), so the plan depends only on the camera/world, not on which tiles are ready. Every plan node is added to `required`; missing plan tiles are queued immediately (coarse levels first, then nearest eye, stable id), and queued/main entries outside `required` are cancelled. A split parent stays visible until all four children are ready. `resolved` becomes true when every plan node is ready.
+6. **Swap:** once pending has all six roots ready and (when active exists) its latest selection is resolved (every plan node ready), pending's ready tiles become meshes, old active meshes are removed and non-shared geometries/owned materials disposed, pending becomes active, `resolved` resets to false, and `onSwap(revision)` fires. `game.mjs` clears trees and sets `treesPending = false` on swap. If workers are missing/fail, work is rerouted to a main-thread fallback (at most 2 tiles per update or ~6 ms after the first) using the same pending→active swap; failed workers' orphan jobs are retried on main.
+7. **Tree patches** (`requestTreePatch(tile)`): only level-10 tiles with integer f/x/y; returns a promise resolving `{ revision, trees }` (array of `{ d, h, size, shade }`) or `trees: null` if superseded/dead/unavailable. Tree jobs use worker slots left idle by tile dispatch; if no workers remain they fall back to `setTimeout` main-thread `buildTreePatchData`. New `setWorld` calls resolve all outstanding tree requests with `trees: null`; stale revision results are ignored.
+8. **Caching:** `_prune` evicts non-visible, non-required, non-root ready entries oldest-`lastUsed` first when a revision exceeds `MAX_CACHE = 700` (headroom above the ≤558-entry plan bound plus transient in-flight/old tiles), disposing geometry unless shared with the other revision. `active` and `pending` are pruned separately; `visibleSet`, `required`, roots, and non-ready entries are not evicted, so `MAX_CACHE` is a target rather than a strict cap when required entries exceed it.
+9. **`visibleMeshes()`** returns active visible meshes for picking. **`stats`** returns `{ visible, cache, pending, resolved, workers, revision, fallback, queued, inFlight }`.
+
+**Source:** `terrain.mjs`, `terrain-core.mjs`, `terrain.worker.mjs`, `terrain-material.mjs`.
 
 ## Editing transaction flow
 
-An input gesture accumulates `makeStroke()` dab records in `gesture.dabs`. `world` and `compiled` remain unchanged while dragging. The ring previews the brush footprint; it does not preview the resulting heightfield.
+1. Pointer down in God view starts a gesture (`paint` or camera drag); Alt+left-click enters survey at the picked hit.
+2. During a paint drag, `getHit(e)` raycasts `terrain.visibleMeshes()` first (normalizing hit + origin) and falls back to the analytic 100 km sphere. `addDab(hit)` appends `makeStroke(...)`; if the pointer moved more than `0.21·brushRadius/RADIUS` radians it inserts great-circle interpolated dabs along the path, respecting the 1,600-dab cap. `world` and `compiled` remain unchanged while dragging; the ring previews the brush footprint only.
+3. On pointer up, `endGesture()` builds `next = { ...world, strokes: [...world.strokes, ...gesture.dabs] }`, computes `dirtyCaps = dabs.map(s => ({ d: s.d, r: s.r }))`, and calls `replaceWorld(next, { record: true, dirtyCaps })`. Cancel discards uncommitted dabs.
+4. `replaceWorld(next, { record, dirtyCaps })`:
+   - if `record`, pushes `structuredClone(world)` onto `undo`, trims to 35 (`MAX_UNDO`), clears `redo`;
+   - sets `world = next`, `compiled = compileWorld(next)`;
+   - clears tree cache and sets `treesPending = true` (hides vegetation until terrain swap);
+   - calls `terrain.setWorld(compiled, { dirtyCaps })`;
+   - `syncUI()` (name, seed, land, style, undo/redo disable, world-state) and `saveStatus = 'Unsaved changes'`.
+5. Old active terrain stays visible while the pending revision builds. On swap, `onTerrainSwap()` sets `treesPending = false` and clears trees; `updateTrees` then requests tree patches for the new revision.
+6. Generate, Random, Blank ocean, import, and sea-level changes use the same `replaceWorld` path (with `dirtyCaps: null`); Generate/Blank show toast and loading overlay as appropriate. Undo/redo push the current world onto the opposite stack and call `replaceWorld(snapshot, { record: false })` (full rebuild).
+7. Name edits mutate `world.name` directly and mark unsaved with no undo entry. Sun and brush settings are transient; Land/Style/Seed controls are transient until an action writes them to a world.
 
-On pointer release, `endGesture()` appends all dabs from that gesture and calls `replaceWorld()` once. The previous full world is cloned into undo history, redo is cleared, and the new world is compiled. All terrain meshes and tree caches are discarded and six root tiles are rebuilt. The interface marks the world unsaved.
+One gesture is one undo action but may contain many saved dabs. `world.strokes.length` counts dabs.
 
-One gesture is therefore one undo action but may contain many saved dabs. `world.strokes.length` counts dabs, not complete mouse gestures. Up to 35 prior full-world snapshots are retained in the ordinary edit path, and up to 1,600 dabs are accepted in a world.
-
-`Generate`, `Blank ocean`, importing a file, and committing a sea-level slider change also replace the world through this path. Changing the name mutates `world.name` directly, marks it unsaved, and does not create an undo snapshot. Sun and brush settings are transient UI changes.
-
-**Source:** [game.mjs](../project/src/game.mjs), `addDab`, `endGesture`, `replaceWorld`, `undoWorld`, `redoWorld`, UI event handlers.
+**Source:** `game.mjs` `addDab`, `endGesture`, `replaceWorld`, `undoWorld`, `redoWorld`, `getHit`; `terrain.mjs` `setWorld`.
 
 ## Persistence boundary
 
-`save()` writes exactly the current serializable world to one local-storage key. `exportWorld()` writes the same record as a readable JSON download, named from the sanitized world name plus `.planet.json`. Import performs a file-size check, JSON parsing, and `validateWorld()` before replacing the current world.
+- `save()` writes `JSON.stringify(world)` to localStorage key `living-planet-world-v2`; failure toast asks for export instead.
+- `exportWorld()` writes pretty-printed JSON download `<sanitized-name>.planet.json` from the current canonical world.
+- Startup restore reads v2, falls back to v1 migration, validates through `validateWorld`; failures back up raw text to `<key>-backup` with a visible boot toast.
+- Import enforces `file.size <= 2,500,000` bytes, parses, validates, canonicalizes, and replaces the world as an undoable action.
+- No autosave, multi-slot library, transactional storage, or cloud sync. Undo/redo snapshots include the encoded grid and are memory-only.
 
-There is no automatic periodic save, named multi-slot database, transactional file-write layer, backup rotation, or separate generator-version field. The top-level version is `1`; changing noise or placement formulas while retaining that version may change old worlds. See [Saves and file formats](06-SAVES-AND-FILE-FORMATS.md) for the exact compatibility contract and outstanding persistence work.
-
-**Source:** [world.mjs](../project/src/world.mjs), `validateWorld`; [game.mjs](../project/src/game.mjs), `storageKey`, `save`, `exportWorld`, import handler.
+**Source:** `world.mjs` `validateWorld`; `game.mjs` `readStoredWorld`, `save`, `exportWorld`, import handler.
 
 ## Debug surface
 
-The runtime exposes `window.planetDebug` with three methods:
+`window.planetDebug`:
 
 ```js
 planetDebug.getWorld()
-// Structured clone of the serializable world; modifying it does not edit the game.
+// Structured clone of the serializable canonical v2 world; editing it does not edit the game.
 
 planetDebug.sample([0, 0, 1])
-// Normalizes the input direction and returns the authoritative field sample.
+// Normalizes the direction and returns the authoritative field sample (gen1: 6 keys; gen2: + water).
 
 planetDebug.stats()
-// { mode, tiles, cache, trees, radius, eye }
+// { mode, tiles, cache, trees, radius, eye, generator, pending, resolved, workers, fallback }
 ```
 
-`eye` is a canonical planet-centered meter position. `tiles` counts selected visible patches, not the complete cache. `trees` is a recently sampled nearby count and should not be treated as a permanent population count. The debug API does not include an edit/load method or a camera setter.
-
-**Source:** [game.mjs](../project/src/game.mjs), `window.planetDebug`.
+- `tiles` = selected visible active patches; `cache` = active + pending cache entries; `trees` = currently loaded nearby tree count (0 while pending); `eye` = canonical planet-centred metres.
+- `generator` = `world.generator`; `pending` = unfinished build entries or 1 while a revision/selection is pending; `resolved` = true when active is displayed with no pending swap/unfinished builds and all nodes of its latest plan are ready (`undefined` only if a custom TerrainManager lacks it); `workers` = healthy worker slots; `fallback` = true when no workers are healthy or main-thread builds are queued/running.
+- Browser QA uses `waitSettled` = `tiles > 0 && pending === 0 && (resolved === undefined || resolved)`.
 
 ## Extension seams for the next agent
 
-The following are proposals, not existing implementations:
+1. Keep the pure modules (`core`, `v1`, `grid`, `gen2`, `world`, `terrain-core`) free of Three.js/DOM so tests and workers stay cheap.
+2. Version any change to generator 2 evaluation, climate, colour, tree rules, or grid recipe; keep generator 1 locked. New generator revisions should bump `GENERATOR`/`VERSION` or add an explicit evaluator module behind `compileWorld`/`field` dispatch.
+3. New worker job types must follow the existing pattern: revision-tagged `world` first, monotonic revision checks in worker and main thread, transferable buffers, stale results ignored, main-thread fallback bounded.
+4. Terrain material changes for gen2 should update both `terrainColorV2` (CPU/test reference) and `terrain-material.mjs` GLSL (GPU), plus `tests/terrain.test.mjs`.
+5. Dirty-region reuse currently assumes an edit's influence is confined to its dab caps; edits with broader side effects (e.g. dynamic hydrology, sea-level change) must pass `dirtyCaps: null` or extend the dependency model.
+6. Physics/creature controllers should consume canonical `field` samples plus validated local collision meshes, not render meshes alone. Terrain readiness can use `stats.resolved` / `onSwap`.
+7. Persistence extensions (camera, bookmarks, simulation state) need explicit versioning and tests; do not store derived terrain/tree/Three.js objects.
 
-1. Extract scene lifecycle, terrain streaming, cameras, input, persistence, and UI from `game.mjs` without changing the existing world field contract.
-2. Add an explicit generator revision before modifying formulas that determine saved-world appearance.
-3. Move mesh sampling into workers with revision-tagged results and stale-result rejection.
-4. Replace whole-world cache invalidation with spatially indexed dirty regions and ancestor-summary updates.
-5. Introduce physics and creature controllers as consumers of canonical terrain samples and validated local collision meshes.
-6. Retain the distinction between stable world cells and camera-dependent render patches when adding persistent tree edits or wildlife.
-7. Extend saves through explicit versioning for camera position, bookmarks, object exceptions, and simulation state.
-
-Before any major refactor, preserve the shipped v0.1 files and confirm the existing deterministic tests. Code existence and pure-model tests do not establish visual LOD quality, continuous collision, or acceptable hardware performance.
+Before any major refactor, preserve generator-1 golden compatibility, example worlds, and the existing deterministic tests. Code existence and CPU tests do not establish visual LOD quality, continuous collision, or hardware performance.

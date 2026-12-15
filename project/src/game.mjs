@@ -1,92 +1,999 @@
 import * as THREE from 'three';
-import {RADIUS,clamp,unit,dot,hash,newWorld,compileWorld,field,terrainColor,faceDirection,faceUV,tileBounds,treeAt,makeStroke,validateWorld} from './world.mjs';
-const $=id=>document.getElementById(id),view=$('viewport'),V=(a)=>new THREE.Vector3(...a);
-const storageKey='living-planet-world-v1';let world=newWorld(),saveStatus='';
-try{const s=localStorage.getItem(storageKey);if(s){world=validateWorld(JSON.parse(s));saveStatus='Local save restored';}}catch{}
-let compiled=compileWorld(world),undo=[],redo=[],tool='land',brushRadius=20000,strength=.85,sunAngle=45;
-let rotateTool=false,mode='orbit',orbitLon=.47,orbitLat=.25,orbitAlt=168000,normal=V([0,0,1]),yaw=0,pitch=-.18,surveyHeight=3200;
-let origin=new THREE.Vector3(),worldEye=new THREE.Vector3(),forward=new THREE.Vector3(),up=new THREE.Vector3(),keys=new Set();
-const scene=new THREE.Scene();scene.background=new THREE.Color('#040911');const camera=new THREE.PerspectiveCamera(49,1,.25,3500000);
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;view.appendChild(renderer.domElement);
-const ambient=new THREE.HemisphereLight(0xbad6f5,0x354f46,1.4),sun=new THREE.DirectionalLight(0xffeac3,2.6);scene.add(ambient,sun,sun.target);
-function setSun(){const a=sunAngle*Math.PI/180;sun.position.set(Math.sin(a)*10000,6800,Math.cos(a)*10000);$('sun-out').textContent=sunAngle+'°';}setSun();
-const tileMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96,metalness:0});
-const planet=new THREE.Group(),vegetation=new THREE.Group();scene.add(planet,vegetation);
+import {
+  RADIUS, STYLES, DEFAULT_SETTINGS, MAX_SEED,
+  newWorld, generateWorld, compileWorld, field, makeStroke, validateWorld,
+  faceDirection, faceUV, tileBounds, clamp, unit, dot, hash
+} from './world.mjs';
+import { TerrainManager } from './terrain.mjs';
+
+const $ = id => document.getElementById(id);
+const view = $('viewport');
+const V = a => new THREE.Vector3(...a);
+
+const STORAGE_KEY = 'living-planet-world-v2';
+const LEGACY_STORAGE_KEY = 'living-planet-world-v1';
+const MAX_IMPORT_BYTES = 2500000;
+const MAX_STROKES = 1600;
+const MAX_UNDO = 35;
+const TREE_LEVEL = 10;
+const TREE_PATCH_WIDTH = 195; // approximate patch width in meters at level 10
+const TREE_PATCH_LIMIT = 200;
+const TREE_REQUESTS_PER_UPDATE = 16;
+const TREE_UPDATE_MS = 140;
+const TREE_MAX_CLEARANCE = 1300;
+
+// ---------- saved world ----------
+
+function readStoredWorld() {
+  const fallback = { world: newWorld(), saveStatus: '', bootToast: '' };
+  let raw = null;
+  let key = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (raw !== null) {
+      key = STORAGE_KEY;
+    } else {
+      raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (raw !== null) key = LEGACY_STORAGE_KEY;
+    }
+  } catch (err) {
+    return fallback;
+  }
+  if (raw === null) return fallback;
+
+  try {
+    const restored = validateWorld(JSON.parse(raw));
+    return { world: restored, saveStatus: 'Local save restored', bootToast: 'Local save restored' };
+  } catch (err) {
+    let backedUp = false;
+    try {
+      localStorage.setItem(key + '-backup', raw);
+      backedUp = true;
+    } catch (backupErr) {}
+    return {
+      world: newWorld(),
+      saveStatus: '',
+      bootToast: backedUp
+        ? 'The saved world could not be read. A backup copy was kept.'
+        : 'The saved world could not be read.'
+    };
+  }
+}
+
+const boot = readStoredWorld();
+let world = boot.world;
+let saveStatus = boot.saveStatus;
+let bootToast = boot.bootToast;
+let compiled = compileWorld(world);
+let undo = [];
+let redo = [];
+let tool = 'land';
+let brushRadius = 20000;
+let strength = .85;
+let sunAngle = 45;
+let rotateTool = false;
+let mode = 'orbit';
+let orbitLon = .47, orbitLat = .25, orbitAlt = 168000;
+let normal = V([0, 0, 1]);
+let yaw = 0, pitch = -.18, surveyHeight = 3200;
+const origin = new THREE.Vector3();
+const worldEye = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const up = new THREE.Vector3();
+const keys = new Set();
+
+// ---------- scene ----------
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#040911');
+const skyColor = new THREE.Color('#81aabf');
+const camera = new THREE.PerspectiveCamera(49, 1, .25, 3500000);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+view.appendChild(renderer.domElement);
+
+const ambient = new THREE.HemisphereLight(0xbad6f5, 0x354f46, 1.4);
+const sun = new THREE.DirectionalLight(0xffeac3, 2.6);
+scene.add(ambient, sun, sun.target);
+function setSun() {
+  const a = sunAngle * Math.PI / 180;
+  sun.position.set(Math.sin(a) * 10000, 6800, Math.cos(a) * 10000);
+  $('sun-out').textContent = sunAngle + '°';
+}
+setSun();
+
+const planet = new THREE.Group();
+const vegetation = new THREE.Group();
+scene.add(planet, vegetation);
+const terrain = new TerrainManager({ group: planet });
+
 // Atmospheric limb. The same sphere follows the floating origin, never a separate world.
-const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(RADIUS+2350,72,48),new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.FrontSide,blending:THREE.AdditiveBlending,uniforms:{},vertexShader:`varying vec3 n;varying vec3 eye;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);eye=normalize(-p.xyz);gl_Position=projectionMatrix*p;}`,fragmentShader:`varying vec3 n;varying vec3 eye;void main(){float f=pow(1.-max(0.,dot(normalize(n),normalize(eye))),3.4);gl_FragColor=vec4(.16,.43,.86,f*.47);}`}));atmosphere.renderOrder=2;scene.add(atmosphere);
-const starPositions=[];for(let i=0;i<2300;i++){const y=hash(i,3,5,33)*2-1,a=hash(i,7,5,36)*Math.PI*2,r=Math.sqrt(1-y*y)*1200000;starPositions.push(Math.cos(a)*r,y*1200000,Math.sin(a)*r);}const starGeo=new THREE.BufferGeometry();starGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPositions,3));const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xc0d7e5,size:1.3,sizeAttenuation:false,transparent:true,opacity:.65,depthWrite:false}));stars.frustumCulled=false;scene.add(stars);
-const cursor=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xd3ffda,transparent:true,opacity:.86,depthTest:false}));cursor.renderOrder=5;cursor.visible=false;scene.add(cursor);
-const N=20,MAX_LEVEL=15,MAX_CACHE=420,MAX_VISIBLE=300;
-function key(f,l,x,y){return `${f}/${l}/${x}/${y}`;}
-function tileDesc(f,l,x,y){const [u,v,size]=tileBounds(l,x,y);const d=faceDirection(f,u+size*.5,v+size*.5);return {f,l,x,y,u,v,size,d,id:key(f,l,x,y),center:V(d).multiplyScalar(RADIUS),width:size*RADIUS};}
-const roots=Array.from({length:6},(_,f)=>tileDesc(f,0,0,0));
-const cache=new Map();let visible=[],frame=0,lastSelect=0,dirty=true,queued=new Map();
-function meshFor(t){const positions=[],colors=[],indices=[],hs=[];let stride=N+1;
- for(let y=0;y<=N;y++)for(let x=0;x<=N;x++){const d=faceDirection(t.f,t.u+t.size*x/N,t.v+t.size*y/N),sample=field(compiled,d),r=RADIUS+sample.surface;positions.push(d[0]*r-t.center.x,d[1]*r-t.center.y,d[2]*r-t.center.z);colors.push(...terrainColor(sample,compiled,d));hs.push(sample.surface);}
- for(let y=0;y<N;y++)for(let x=0;x<N;x++){const a=y*stride+x,b=a+1,c=a+stride,e=c+1;indices.push(a,b,c,b,e,c);}
- // The four downward skirts hide coarse/fine boundary gaps. Vertices in the shared height field match at common coordinates.
- const perimeter=[];for(let x=0;x<=N;x++)perimeter.push(x);for(let y=1;y<=N;y++)perimeter.push(y*stride+N);for(let x=N-1;x>=0;x--)perimeter.push(N*stride+x);for(let y=N-1;y>0;y--)perimeter.push(y*stride);
- const base=positions.length/3,depth=clamp(t.width*.055,1,350);
- for(const i of perimeter){const d=unit(positions[i*3]+t.center.x,positions[i*3+1]+t.center.y,positions[i*3+2]+t.center.z);const r=RADIUS+hs[i]-depth;positions.push(d[0]*r-t.center.x,d[1]*r-t.center.y,d[2]*r-t.center.z);colors.push(colors[i*3]*.8,colors[i*3+1]*.8,colors[i*3+2]*.8);}
- for(let i=0;i<perimeter.length;i++){const j=(i+1)%perimeter.length;indices.push(perimeter[i],base+i,perimeter[j],perimeter[j],base+i,base+j);}
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere();const mesh=new THREE.Mesh(g,tileMaterial);mesh.visible=false;mesh.position.copy(t.center).sub(origin);planet.add(mesh);return {t,mesh,last:frame};}
-function ensure(t,immediate=false){const old=cache.get(t.id);if(old){old.last=frame;return old;}if(immediate){const m=meshFor(t);cache.set(t.id,m);queued.delete(t.id);return m;}if(!queued.has(t.id))queued.set(t.id,t);return null;}
-function resetTiles(){for(const m of cache.values()){m.mesh.geometry.dispose();planet.remove(m.mesh);}cache.clear();queued.clear();visible=[];for(const t of roots)ensure(t,true);clearTrees();dirty=true;}
-function selectTiles(){lastSelect=performance.now();dirty=false;queued.clear();for(const m of visible)m.mesh.visible=false;visible=[];
- const dir=worldEye.clone().normalize(),eyeR=worldEye.length(),threshold=.39;
- function visit(t){const m=ensure(t,true);const dist=Math.max(1,worldEye.distanceTo(t.center));const front=dot(t.d,dir.toArray());const horizon=RADIUS/Math.max(RADIUS+1,eyeR);const angular=t.size*.9;
- // Nearby elevation can exceed sea-level radius, so use distance to the actual radial surface when appropriate.
- const localH=mode==='survey'&&front>.999?field(compiled,t.d).surface:0;const actualCenter=t.center.clone().addScaledVector(V(t.d),localH);const actualDist=Math.min(dist,Math.max(1,worldEye.distanceTo(actualCenter)));const score=t.width/actualDist;
- const split=t.l<MAX_LEVEL&&visible.length+4<MAX_VISIBLE&&front>horizon-angular-.12&&score>threshold;
- if(split){const kids=[];for(let j=0;j<2;j++)for(let i=0;i<2;i++){const ch=tileDesc(t.f,t.l+1,t.x*2+i,t.y*2+j);kids.push(ch);ensure(ch);}if(kids.every(c=>cache.has(c.id))){for(const child of kids)visit(child);return;}}
- m.mesh.position.copy(m.t.center).sub(origin);m.mesh.visible=true;m.last=frame;visible.push(m);
- }
- for(const t of roots)visit(t);
- if(cache.size>MAX_CACHE){const sorted=[...cache.values()].filter(m=>!m.mesh.visible&&m.t.l>0&&!queued.has(m.t.id)).sort((a,b)=>a.last-b.last);for(const m of sorted){if(cache.size<=MAX_CACHE)break;planet.remove(m.mesh);m.mesh.geometry.dispose();cache.delete(m.t.id);}}
+const atmosphere = new THREE.Mesh(
+  new THREE.SphereGeometry(RADIUS + 2350, 72, 48),
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {},
+    vertexShader: `varying vec3 n;varying vec3 eye;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);eye=normalize(-p.xyz);gl_Position=projectionMatrix*p;}`,
+    fragmentShader: `varying vec3 n;varying vec3 eye;void main(){float f=pow(1.-max(0.,dot(normalize(n),normalize(eye))),3.4);gl_FragColor=vec4(.16,.43,.86,f*.47);}`
+  })
+);
+atmosphere.renderOrder = 2;
+scene.add(atmosphere);
+
+const starPositions = [];
+for (let i = 0; i < 2300; i++) {
+  const y = hash(i, 3, 5, 33) * 2 - 1;
+  const a = hash(i, 7, 5, 36) * Math.PI * 2;
+  const r = Math.sqrt(1 - y * y) * 1200000;
+  starPositions.push(Math.cos(a) * r, y * 1200000, Math.sin(a) * r);
 }
-function processTiles(){if(!queued.size)return;const start=performance.now(),priority=[...queued.values()].sort((a,b)=>worldEye.distanceToSquared(a.center)-worldEye.distanceToSquared(b.center));for(let i=0;i<priority.length&&i<4;i++){ensure(priority[i],true);dirty=true;if(performance.now()-start>10)break;}}
-const treeCache=new Map(),TREE_LEVEL=10,TREE_GRID=16384,TREE_CELLS=16;
-const trunkGeometry=new THREE.CylinderGeometry(.18,.28,1,5),crownGeometry=new THREE.ConeGeometry(1,1,7,1),trunkMat=new THREE.MeshStandardMaterial({color:0x6b5741,roughness:1}),crownMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
-const yAxis=new THREE.Vector3(0,1,0),dummy=new THREE.Object3D();
-function clearTrees(){for(const item of treeCache.values()){vegetation.remove(item.group);for(const mesh of item.group.children)mesh.dispose?.();}treeCache.clear();}
-function treePatch(t){const data=[];for(let y=0;y<TREE_CELLS;y++)for(let x=0;x<TREE_CELLS;x++){const a=treeAt(compiled,t.f,t.x*TREE_CELLS+x,t.y*TREE_CELLS+y,TREE_GRID);if(a)data.push(a);}const group=new THREE.Group();if(data.length){const trunks=new THREE.InstancedMesh(trunkGeometry,trunkMat,data.length),crowns=new THREE.InstancedMesh(crownGeometry,crownMat,data.length);for(let i=0;i<data.length;i++){const p=data[i],d=V(p.d);dummy.quaternion.setFromUnitVectors(yAxis,d);dummy.position.copy(d).multiplyScalar(RADIUS+p.h+p.size*.24).sub(t.center);dummy.scale.set(p.size*.22,p.size*.48,p.size*.22);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);dummy.position.copy(d).multiplyScalar(RADIUS+p.h+p.size*.7).sub(t.center);dummy.scale.set(p.size*.35,p.size*.8,p.size*.35);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);crowns.setColorAt(i,new THREE.Color().setHSL(.28+p.shade*.065,.30+p.shade*.16,.19+p.shade*.13));}trunks.computeBoundingSphere();crowns.computeBoundingSphere();group.add(trunks,crowns);}group.position.copy(t.center).sub(origin);vegetation.add(group);return {group,t,count:data.length};}
-let lastTrees=0,treeCount=0;
-function updateTrees(now){if(now-lastTrees<160)return;lastTrees=now;treeCount=0;const h=mode==='survey'?surveyHeight:orbitAlt-field(compiled,worldEye.clone().normalize().toArray()).surface;
- if(h>1300){vegetation.visible=false;return;}vegetation.visible=true;const d=worldEye.clone().normalize().toArray(),limit=850+clamp(h,0,900)*.55,need=[];const n=2**TREE_LEVEL;
- for(let f=0;f<6;f++){const uv=faceUV(f,d);if(!uv||Math.abs(uv[0])>1.04||Math.abs(uv[1])>1.04)continue;const x0=Math.floor((uv[0]+1)*n/2),y0=Math.floor((uv[1]+1)*n/2);const cells=Math.ceil(limit/100)+2;for(let x=Math.max(0,x0-cells);x<=Math.min(n-1,x0+cells);x++)for(let y=Math.max(0,y0-cells);y<=Math.min(n-1,y0+cells);y++){const t=tileDesc(f,TREE_LEVEL,x,y),dist=t.center.distanceTo(V(d).multiplyScalar(RADIUS));if(dist<limit+140)need.push({t,dist});}}
- need.sort((a,b)=>a.dist-b.dist);const selected=need.slice(0,75),active=new Set(selected.map(({t})=>t.id));for(const [k,o] of treeCache){if(!active.has(k)){vegetation.remove(o.group);for(const m of o.group.children)m.dispose?.();treeCache.delete(k);}}
- let built=0;for(const {t} of selected){let item=treeCache.get(t.id);if(!item&&built<4){item=treePatch(t);treeCache.set(t.id,item);built++;}if(item)treeCount+=item.count;}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+  color: 0xc0d7e5, size: 1.3, sizeAttenuation: false, transparent: true, opacity: .65, depthWrite: false
+}));
+stars.frustumCulled = false;
+scene.add(stars);
+
+const cursor = new THREE.LineLoop(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0xd3ffda, transparent: true, opacity: .86, depthTest: false })
+);
+cursor.renderOrder = 5;
+cursor.visible = false;
+scene.add(cursor);
+
+// ---------- trees ----------
+
+function key(f, l, x, y) {
+  return `${f}/${l}/${x}/${y}`;
 }
-function replaceWorld(next,record=true){if(record){undo.push(structuredClone(world));if(undo.length>35)undo.shift();redo=[];}world=next;compiled=compileWorld(world);resetTiles();syncUI();saveStatus='Unsaved changes';}
-function syncUI(){$('name').value=world.name;$('sea').value=clamp(world.sea,-500,500);$('sea-out').textContent=world.sea+' m';$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('world-state').textContent=`${world.generated?'Generated terrain':'Ocean canvas'} · seed ${world.seed}\n${world.strokes.length} edit${world.strokes.length===1?'':'s'}`;}
-let toastTimer=0;function toast(msg){$('toast').textContent=msg;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2700);}
-function undoWorld(){if(!undo.length)return;redo.push(structuredClone(world));replaceWorld(undo.pop(),false);toast('Last action undone');}function redoWorld(){if(!redo.length)return;undo.push(structuredClone(world));replaceWorld(redo.pop(),false);toast('Action restored');}
-function save(){try{localStorage.setItem(storageKey,JSON.stringify(world));saveStatus='Saved locally';toast('World saved on this device');}catch(e){toast('Local save failed. Export a world file instead.');}}
-function exportWorld(){const blob=new Blob([JSON.stringify(world,null,2)],{type:'application/json'}),a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=(world.name.trim().replace(/[^a-z0-9_-]+/gi,'-')||'living-planet')+'.planet.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('World file exported');}
-$('save').onclick=save;$('export').onclick=exportWorld;$('import').onclick=()=>$('file').click();$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>1500000)throw Error('World file is too large');replaceWorld(validateWorld(JSON.parse(await file.text())));toast('World imported successfully');}catch(err){toast(err.message);}e.target.value='';};
-$('generate').onclick=()=>{replaceWorld({...newWorld((Math.random()*4294967296)>>>0,true),name:world.name,sea:world.sea});toast('Generated a new procedural planet · Undo to restore');};$('blank').onclick=()=>{replaceWorld({...newWorld(world.seed,false),name:world.name});toast('Blank ocean created · Undo to restore');};$('undo').onclick=undoWorld;$('redo').onclick=redoWorld;$('name').onchange=e=>{world.name=e.target.value.trim()||'Untitled world';saveStatus='Unsaved changes';};
-$('tools').onclick=e=>{const b=e.target.closest('button[data-tool]');if(!b)return;tool=b.dataset.tool;for(const n of $('tools').querySelectorAll('button'))n.classList.toggle('active',n===b);rotateTool=false;$('rotate').classList.remove('active');view.className='paint';if(mode!=='orbit')setMode('orbit');};$('rotate').onclick=()=>{rotateTool=!rotateTool;$('rotate').classList.toggle('active',rotateTool);cursor.visible=false;view.className=rotateTool?'survey':'paint';};$('zoom-in').onclick=()=>zoom(.7);$('zoom-out').onclick=()=>zoom(1.43);$('size').oninput=e=>{brushRadius=+e.target.value*1000;$('size-out').textContent=(brushRadius/1000).toFixed(brushRadius%1000?1:0)+' km';if(lastHit)drawCursor(lastHit);};$('strength').oninput=e=>{strength=+e.target.value/100;$('strength-out').textContent=e.target.value+'%';};$('sea').oninput=e=>$('sea-out').textContent=e.target.value+' m';$('sea').onchange=e=>replaceWorld({...world,sea:+e.target.value});$('sun').oninput=e=>{sunAngle=+e.target.value;setSun();};$('toggle-panel').onclick=()=>$('panel').classList.toggle('collapsed');
-function orbitDirection(){const c=Math.cos(orbitLat);return new THREE.Vector3(Math.sin(orbitLon)*c,Math.sin(orbitLat),Math.cos(orbitLon)*c);}
-function basis(d){let e=new THREE.Vector3(0,1,0).cross(d);if(e.lengthSq()<1e-12)e.set(1,0,0);else e.normalize();const n=new THREE.Vector3().crossVectors(d,e).normalize();return {e,n};}
-function setMode(m,location=null){if(m===mode&&!location)return;if(m==='survey'){normal.copy(location||orbitDirection()).normalize();surveyHeight=3200;pitch=-.24;yaw=.25;mode='survey';$('panel').classList.add('survey-hidden');$('panel').style.display='none';$('move-pad').classList.remove('hide');$('crosshair').classList.remove('hide');$('tip').textContent='WASD travel · Q/E altitude · Shift boost · drag to look · scroll to descend';view.className='survey';}else{if(mode==='survey'){orbitLat=Math.asin(normal.y);orbitLon=Math.atan2(normal.x,normal.z);orbitAlt=Math.max(8000,surveyHeight+field(compiled,normal.toArray()).surface+5000);}mode='orbit';$('panel').style.display='';$('panel').classList.remove('survey-hidden');$('move-pad').classList.add('hide');$('crosshair').classList.add('hide');$('tip').textContent='Drag to paint · right-drag / Shift-drag to rotate · scroll to zoom · Alt-click to explore';view.className=rotateTool?'survey':'paint';}cursor.visible=false;keys.clear();$('orbit').classList.toggle('active',mode==='orbit');$('survey').classList.toggle('active',mode==='survey');dirty=true;}
-$('orbit').onclick=()=>setMode('orbit');$('survey').onclick=()=>setMode('survey');
-function updateCamera(dt){if(mode==='orbit'){const d=orbitDirection();const min=Math.max(110,field(compiled,d.toArray()).surface+45);orbitAlt=clamp(orbitAlt,min,510000);worldEye.copy(d).multiplyScalar(RADIUS+orbitAlt);forward.copy(d).negate();up.copy(basis(d).n);}else{const {e,n}=basis(normal),heading=n.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(e,Math.sin(yaw)),right=e.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(n,-Math.sin(yaw));const mov=new THREE.Vector3();if(keys.has('KeyW')||keys.has('ArrowUp'))mov.add(heading);if(keys.has('KeyS')||keys.has('ArrowDown'))mov.sub(heading);if(keys.has('KeyA')||keys.has('ArrowLeft'))mov.sub(right);if(keys.has('KeyD')||keys.has('ArrowRight'))mov.add(right);const speed=(22+surveyHeight*.075)*(keys.has('ShiftLeft')||keys.has('ShiftRight')?5:1);if(mov.lengthSq()>0){normal.addScaledVector(mov.normalize(),speed*dt/RADIUS).normalize();dirty=true;}const ascent=Math.max(12,surveyHeight*.8)*dt;if(keys.has('KeyE'))surveyHeight+=ascent;if(keys.has('KeyQ'))surveyHeight-=ascent;surveyHeight=clamp(surveyHeight,3,60000);const height=field(compiled,normal.toArray()).surface;worldEye.copy(normal).multiplyScalar(RADIUS+height+surveyHeight);const b=basis(normal);forward.copy(b.n).multiplyScalar(Math.cos(yaw)).addScaledVector(b.e,Math.sin(yaw)).multiplyScalar(Math.cos(pitch)).addScaledVector(normal,Math.sin(pitch)).normalize();up.copy(normal);}
- origin.copy(worldEye);camera.position.set(0,0,0);camera.up.copy(up);camera.lookAt(forward);camera.near=mode==='survey'&&surveyHeight<120?.12:.7;camera.updateProjectionMatrix();camera.updateMatrixWorld(true);atmosphere.position.copy(origin).negate();const altitude=worldEye.length()-RADIUS;const sky=mode==='survey'?clamp(1-surveyHeight/17000,0,1):0;scene.background.set('#040911').lerp(new THREE.Color('#81aabf'),sky*.65);stars.material.opacity=.65*(1-sky);atmosphere.visible=altitude>RADIUS*.035;
- for(const m of visible)m.mesh.position.copy(m.t.center).sub(origin);for(const o of treeCache.values())o.group.position.copy(o.t.center).sub(origin);
+
+function tileDesc(f, l, x, y) {
+  const [u, v, size] = tileBounds(l, x, y);
+  const d = faceDirection(f, u + size * .5, v + size * .5);
+  return {
+    f, l, x, y, u, v, size, d, id: key(f, l, x, y),
+    center: V(d).multiplyScalar(RADIUS), width: size * RADIUS
+  };
 }
-const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();let lastHit=null,gesture=null;
-function getHit(e){const rect=view.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height*2-1));raycaster.setFromCamera(pointer,camera);const dir=raycaster.ray.direction;const b=worldEye.dot(dir),c=worldEye.lengthSq()-RADIUS*RADIUS,disc=b*b-c;if(disc<0)return null;const t=-b-Math.sqrt(disc);if(t<0)return null;let hit=worldEye.clone().addScaledVector(dir,t).normalize(); // Ray against the true terrain for mountains; analytic sphere is a stable ocean fallback.
- for(const m of visible)m.mesh.updateMatrixWorld(true);const hits=raycaster.intersectObjects(visible.map(m=>m.mesh),false);if(hits.length)hit=hits[0].point.clone().add(origin).normalize();return hit;}
-function drawCursor(d){if(mode!=='orbit'||rotateTool||!d){cursor.visible=false;return;}const b=basis(d),angle=brushRadius/RADIUS,arr=[];for(let i=0;i<96;i++){const a=i*Math.PI*2/96,n=d.clone().multiplyScalar(Math.cos(angle)).addScaledVector(b.e,Math.sin(angle)*Math.cos(a)).addScaledVector(b.n,Math.sin(angle)*Math.sin(a)).normalize();const r=RADIUS+field(compiled,n.toArray()).surface+Math.max(12,orbitAlt*.0008);const p=n.multiplyScalar(r).sub(origin);arr.push(p.x,p.y,p.z);}cursor.geometry.dispose();cursor.geometry=new THREE.BufferGeometry();cursor.geometry.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));cursor.visible=true;}
-function addDab(hit){if(!hit||!gesture)return;const last=gesture.dabs.at(-1);if(last&&dot(last.d,hit.toArray())>Math.cos(brushRadius/RADIUS*.21))return;if(world.strokes.length+gesture.dabs.length>=1600)return;gesture.dabs.push(makeStroke(tool,hit.toArray(),brushRadius,strength));}
-view.addEventListener('contextmenu',e=>e.preventDefault());view.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==2&&e.button!==1)return;view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);if(mode==='orbit'&&e.altKey&&e.button===0){const hit=getHit(e);if(hit)setMode('survey',hit);if(view.hasPointerCapture(e.pointerId))view.releasePointerCapture(e.pointerId);e.preventDefault();return;}const paint=mode==='orbit'&&e.button===0&&!e.shiftKey&&!rotateTool;gesture={paint,x:e.clientX,y:e.clientY,dabs:[],pointer:e.pointerId};if(paint){lastHit=getHit(e);addDab(lastHit);drawCursor(lastHit);}else{view.classList.add('drag');cursor.visible=false;lastHit=null;}e.preventDefault();});
-view.addEventListener('pointermove',e=>{if(gesture&&gesture.pointer===e.pointerId){const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;gesture.x=e.clientX;gesture.y=e.clientY;if(!gesture.paint){if(mode==='orbit'){orbitLon-=dx*.005;orbitLat=clamp(orbitLat+dy*.005,-Math.PI/2+.001,Math.PI/2-.001);}else{yaw-=dx*.004;pitch=clamp(pitch-dy*.004,-1.45,1.45);}dirty=true;return;}lastHit=getHit(e);addDab(lastHit);drawCursor(lastHit);}else if(mode==='orbit'){lastHit=getHit(e);drawCursor(lastHit);}});
-function endGesture(e,cancel=false){if(!gesture||gesture.pointer!==e.pointerId)return;const g=gesture;gesture=null;view.classList.remove('drag');if(!cancel&&g.paint&&g.dabs.length){replaceWorld({...world,strokes:[...world.strokes,...g.dabs]});if(world.strokes.length>=1600)toast('Prototype edit limit reached. Export or undo edits.');}if(view.hasPointerCapture(e.pointerId))view.releasePointerCapture(e.pointerId);}
-view.addEventListener('pointerup',e=>endGesture(e));view.addEventListener('pointercancel',e=>endGesture(e,true));view.addEventListener('pointerleave',()=>{if(!gesture){lastHit=null;cursor.visible=false;}});function zoom(factor){if(mode==='orbit')orbitAlt*=factor;else surveyHeight=clamp(surveyHeight*factor,3,60000);dirty=true;lastHit=null;cursor.visible=false;}view.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-220,220)*.0015));},{passive:false});
-window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.code==='KeyS'){e.preventDefault();save();return;}if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();e.shiftKey?redoWorld():undoWorld();return;}if(mode==='survey'&&['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(e.code)){keys.add(e.code);e.preventDefault();}});window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{keys.clear();});for(const b of $('move-pad').querySelectorAll('button')){b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);e.preventDefault();});for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>keys.delete(b.dataset.key));}
-function resize(){renderer.setSize(view.clientWidth,view.clientHeight,false);camera.aspect=view.clientWidth/Math.max(1,view.clientHeight);camera.updateProjectionMatrix();dirty=true;}window.addEventListener('resize',resize);resize();syncUI();updateCamera(0);resetTiles();selectTiles();view.className='paint';$('loading').classList.add('hide');if(saveStatus)toast(saveStatus);let prev=performance.now(),lastHUD=0,fps=60;
-function tick(now){requestAnimationFrame(tick);const dt=clamp((now-prev)/1000,.001,.05);prev=now;frame++;fps=fps*.94+Math.min(240,1/dt)*.06;updateCamera(dt);if(now-lastSelect>180&&(dirty||mode==='survey'))selectTiles();processTiles();updateTrees(now);if(cursor.visible&&lastHit&&frame%3===0)drawCursor(lastHit);renderer.render(scene,camera);if(now-lastHUD>300){lastHUD=now;const d=worldEye.clone().normalize(),sample=field(compiled,d.toArray()),agl=worldEye.length()-RADIUS-sample.surface;const a=Math.asin(d.y)*180/Math.PI,b=Math.atan2(d.x,d.z)*180/Math.PI;$('mode-stat').textContent=mode==='orbit'?'God':'Survey';$('alt-stat').textContent=agl>=1000?(agl/1000).toFixed(1)+' km':Math.max(0,agl).toFixed(0)+' m';$('coord-stat').textContent=`${Math.abs(a).toFixed(1)}°${a>=0?'N':'S'} ${Math.abs(b).toFixed(1)}°${b>=0?'E':'W'}`;$('tile-stat').textContent=`${visible.length} tiles${vegetation.visible&&treeCount?' · '+treeCount.toLocaleString()+' trees':''}`;$('fps-stat').textContent=Math.round(fps)+' fps';$('save-stat').textContent=saveStatus||'Not saved';}}
+
+const treeCache = new Map();
+let treeRevision = 0;
+let lastTrees = -1e9;
+let treeCount = 0;
+let treesPending = true;
+
+const trunkGeometry = new THREE.CylinderGeometry(.18, .28, 1, 5);
+const crownGeometry = new THREE.ConeGeometry(1, 1, 7, 1);
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b5741, roughness: 1 });
+const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+const yAxis = new THREE.Vector3(0, 1, 0);
+const dummy = new THREE.Object3D();
+
+function disposeTreeGroup(group) {
+  vegetation.remove(group);
+  for (const mesh of group.children) mesh.dispose?.();
+}
+
+function clearTrees() {
+  for (const item of treeCache.values()) disposeTreeGroup(item.group);
+  treeCache.clear();
+  treeCount = 0;
+  lastTrees = -1e9;
+  treeRevision++;
+}
+
+function buildTreeGroup(t, trees) {
+  const group = new THREE.Group();
+  if (trees.length) {
+    const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMat, trees.length);
+    const crowns = new THREE.InstancedMesh(crownGeometry, crownMat, trees.length);
+    const color = new THREE.Color();
+    for (let i = 0; i < trees.length; i++) {
+      const p = trees[i];
+      const d = V(p.d);
+      dummy.quaternion.setFromUnitVectors(yAxis, d);
+      dummy.position.copy(d).multiplyScalar(RADIUS + p.h + p.size * .24).sub(t.center);
+      dummy.scale.set(p.size * .22, p.size * .48, p.size * .22);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      dummy.position.copy(d).multiplyScalar(RADIUS + p.h + p.size * .7).sub(t.center);
+      dummy.scale.set(p.size * .35, p.size * .8, p.size * .35);
+      dummy.updateMatrix();
+      crowns.setMatrixAt(i, dummy.matrix);
+      crowns.setColorAt(i, color.setHSL(.28 + p.shade * .065, .30 + p.shade * .16, .19 + p.shade * .13));
+    }
+    trunks.computeBoundingSphere();
+    crowns.computeBoundingSphere();
+    group.add(trunks, crowns);
+  }
+  group.position.copy(t.center).sub(origin);
+  vegetation.add(group);
+  return group;
+}
+
+// In survey mode bias tree coverage toward what the camera is looking at, not
+// just the point straight below it.
+function treeRange(h) {
+  return 1100 + clamp(h, 0, 900) * 0.85;
+}
+
+function treeFocusDirection() {
+  if (mode !== 'survey') return worldEye.clone().normalize();
+  const down = -forward.dot(normal);
+  if (down > 0.08) {
+    const limit = treeRange(surveyHeight);
+    const dist = Math.min(limit * 0.7, surveyHeight / down);
+    return worldEye.clone().addScaledVector(forward, dist).normalize();
+  }
+  return worldEye.clone().normalize();
+}
+
+function updateTrees(now) {
+  if (treesPending) {
+    vegetation.visible = false;
+    treeCount = 0;
+    return;
+  }
+  if (now - lastTrees < TREE_UPDATE_MS) return;
+  lastTrees = now;
+  treeCount = 0;
+
+  const camDir = worldEye.clone().normalize();
+  const h = mode === 'survey'
+    ? surveyHeight
+    : orbitAlt - field(compiled, camDir.toArray()).surface;
+  if (h > TREE_MAX_CLEARANCE) {
+    vegetation.visible = false;
+    return;
+  }
+  vegetation.visible = true;
+
+  const dir = treeFocusDirection();
+  const dirArray = dir.toArray();
+  const center = V(dirArray).multiplyScalar(RADIUS);
+  const limit = treeRange(h);
+  const need = [];
+  const n = 2 ** TREE_LEVEL;
+  for (let f = 0; f < 6; f++) {
+    const uv = faceUV(f, dirArray);
+    if (!uv || Math.abs(uv[0]) > 1.04 || Math.abs(uv[1]) > 1.04) continue;
+    const x0 = Math.floor((uv[0] + 1) * n / 2);
+    const y0 = Math.floor((uv[1] + 1) * n / 2);
+    const cells = Math.ceil(limit / TREE_PATCH_WIDTH) + 2;
+    for (let x = Math.max(0, x0 - cells); x <= Math.min(n - 1, x0 + cells); x++) {
+      for (let y = Math.max(0, y0 - cells); y <= Math.min(n - 1, y0 + cells); y++) {
+        const t = tileDesc(f, TREE_LEVEL, x, y);
+        const dist = t.center.distanceTo(center);
+        if (dist < limit + 140) need.push({ t, dist });
+      }
+    }
+  }
+  need.sort((a, b) => a.dist - b.dist);
+  const selected = need.slice(0, TREE_PATCH_LIMIT);
+  const active = new Set(selected.map(({ t }) => t.id));
+  for (const [k, item] of treeCache) {
+    if (!active.has(k) || item.revision !== treeRevision) {
+      disposeTreeGroup(item.group);
+      treeCache.delete(k);
+    }
+  }
+
+  // Ask workers for tree patches only once the terrain revision has settled, so
+  // workers stay focused on visible terrain while a new world revision builds.
+  const stats = terrain.stats || {};
+  const canRequest = stats.pending === 0 && (stats.resolved === undefined || stats.resolved);
+  let requested = 0;
+  for (const { t } of selected) {
+    let item = treeCache.get(t.id);
+    if (!item && canRequest && requested < TREE_REQUESTS_PER_UPDATE) {
+      item = { group: null, t, count: 0, revision: treeRevision, pending: true };
+      treeCache.set(t.id, item);
+      requested++;
+      const revision = treeRevision;
+      Promise.resolve(terrain.requestTreePatch(t)).then(result => {
+        if (revision !== treeRevision) return;
+        const current = treeCache.get(t.id);
+        if (!current || current.revision !== revision) return;
+        current.pending = false;
+        if (!result || !Array.isArray(result.trees) || result.revision !== (terrain.stats && terrain.stats.revision)) {
+          treeCache.delete(t.id);
+          return;
+        }
+        current.count = result.trees.length;
+        if (current.count) current.group = buildTreeGroup(t, result.trees);
+      }).catch(() => {
+        if (revision !== treeRevision) return;
+        const current = treeCache.get(t.id);
+        if (current && current.revision === revision) treeCache.delete(t.id);
+      });
+    }
+    if (item && !item.pending && item.revision === treeRevision) treeCount += item.count;
+  }
+}
+
+function onTerrainSwap() {
+  treesPending = false;
+  clearTrees();
+}
+terrain.onSwap = onTerrainSwap;
+
+// ---------- world changes, saves, UI sync ----------
+
+function replaceWorld(next, { record = true, dirtyCaps = null } = {}) {
+  const nextCompiled = compileWorld(next);
+  if (record) {
+    undo.push(structuredClone(world));
+    if (undo.length > MAX_UNDO) undo.shift();
+    redo = [];
+  }
+  world = next;
+  compiled = nextCompiled;
+  clearTrees();
+  treesPending = true;
+  terrain.setWorld(compiled, { dirtyCaps });
+  syncUI();
+  saveStatus = 'Unsaved changes';
+}
+
+function syncUI() {
+  $('name').value = world.name;
+  $('sea').value = clamp(world.sea, -500, 500);
+  $('sea-out').textContent = world.sea + ' m';
+  if (document.activeElement !== $('seed')) $('seed').value = world.seed;
+
+  const settings = world.settings || DEFAULT_SETTINGS;
+  const landPct = clamp(Math.round((settings.landFraction ?? DEFAULT_SETTINGS.landFraction) * 100), 10, 80);
+  $('land').value = landPct;
+  $('land-out').textContent = landPct + '%';
+  $('style').value = STYLES.includes(settings.style) ? settings.style : DEFAULT_SETTINGS.style;
+
+  $('undo').disabled = !undo.length;
+  $('redo').disabled = !redo.length;
+  const kind = world.generated ? 'Generated terrain' : 'Ocean canvas';
+  const landText = world.generated && (world.generator ?? 2) === 2 ? ` · ${landPct}% land` : '';
+  $('world-state').textContent =
+    `${kind} · seed ${world.seed}${landText}\n${world.strokes.length} edit${world.strokes.length === 1 ? '' : 's'}`;
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('visible'), 2700);
+}
+
+function showLoading(message) {
+  $('loading-msg').textContent = message;
+  $('loading-error').textContent = '';
+  $('loading').classList.remove('hide');
+}
+
+function hideLoading() {
+  $('loading').classList.add('hide');
+}
+
+function undoWorld() {
+  if (!undo.length) return;
+  redo.push(structuredClone(world));
+  replaceWorld(undo.pop(), { record: false });
+  toast('Last action undone');
+}
+
+function redoWorld() {
+  if (!redo.length) return;
+  undo.push(structuredClone(world));
+  replaceWorld(redo.pop(), { record: false });
+  toast('Action restored');
+}
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(world));
+    saveStatus = 'Saved locally';
+    toast('World saved on this device');
+  } catch (err) {
+    toast('Local save failed. Export a world file instead.');
+  }
+}
+
+function exportWorld() {
+  const blob = new Blob([JSON.stringify(world, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = (world.name.trim().replace(/[^a-z0-9_-]+/gi, '-') || 'living-planet') + '.planet.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('World file exported');
+}
+
+$('save').onclick = save;
+$('export').onclick = exportWorld;
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > MAX_IMPORT_BYTES) throw Error('World file is too large');
+    const parsed = JSON.parse(await file.text());
+    replaceWorld(validateWorld(parsed), { record: true });
+    toast('World imported successfully');
+  } catch (err) {
+    toast(err && err.message ? err.message : 'Could not import that world file.');
+  }
+  e.target.value = '';
+};
+
+// ---------- generator controls ----------
+
+function randomSeed() {
+  try {
+    if (globalThis.crypto && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return buf[0] >>> 0;
+    }
+  } catch (err) {}
+  return Math.floor(Math.random() * 4294967296) >>> 0;
+}
+
+function readSeedInput() {
+  const raw = $('seed').value.trim();
+  if (raw === '') return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > MAX_SEED) return null;
+  return value >>> 0;
+}
+
+function readSettingsFromControls() {
+  const landPct = clamp(Math.round(Number($('land').value) || 38), 10, 80);
+  const style = STYLES.includes($('style').value) ? $('style').value : DEFAULT_SETTINGS.style;
+  return { landFraction: landPct / 100, style };
+}
+
+function nextPaint() {
+  // One painted animation frame so the loading overlay is visible before the synchronous bake.
+  return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+let generating = false;
+async function generateFromSeed(seed) {
+  if (generating) return;
+  generating = true;
+  const settings = readSettingsFromControls();
+  showLoading('Sculpting continents and rivers…');
+  try {
+    await nextPaint();
+    const next = generateWorld(seed, settings);
+    next.name = world.name;
+    next.sea = world.sea;
+    replaceWorld(next, { record: true });
+    hideLoading();
+    toast('Generated a new procedural planet · Undo to restore');
+  } catch (err) {
+    hideLoading();
+    toast(err && err.message ? `Generation failed: ${err.message}` : 'Generation failed. Try another seed or style.');
+  } finally {
+    generating = false;
+  }
+}
+
+function generateFromControls() {
+  let seed = readSeedInput();
+  if (seed === null) {
+    seed = randomSeed();
+    $('seed').value = seed;
+  }
+  return generateFromSeed(seed);
+}
+
+$('generate').onclick = () => { generateFromControls(); };
+$('random-seed').onclick = () => {
+  const seed = randomSeed();
+  $('seed').value = seed;
+  generateFromSeed(seed);
+};
+$('blank').onclick = () => {
+  const seed = readSeedInput() ?? world.seed;
+  const next = newWorld(seed, false, { name: world.name, settings: readSettingsFromControls() });
+  replaceWorld(next, { record: true });
+  toast('Blank ocean created · Undo to restore');
+};
+$('undo').onclick = undoWorld;
+$('redo').onclick = redoWorld;
+$('name').onchange = e => {
+  const value = e.target.value.trim() || 'Untitled world';
+  world.name = value;
+  e.target.value = value;
+  saveStatus = 'Unsaved changes';
+};
+
+// Generator sliders/select only update the pending settings; they do not regenerate or dirty the world.
+$('land').oninput = e => { $('land-out').textContent = e.target.value + '%'; };
+
+// ---------- tools and panel controls ----------
+
+$('tools').onclick = e => {
+  const b = e.target.closest('button[data-tool]');
+  if (!b) return;
+  tool = b.dataset.tool;
+  for (const n of $('tools').querySelectorAll('button')) n.classList.toggle('active', n === b);
+  rotateTool = false;
+  $('rotate').classList.remove('active');
+  view.className = 'paint';
+  if (mode !== 'orbit') setMode('orbit');
+};
+$('rotate').onclick = () => {
+  rotateTool = !rotateTool;
+  $('rotate').classList.toggle('active', rotateTool);
+  cursor.visible = false;
+  view.className = rotateTool ? 'survey' : 'paint';
+};
+$('zoom-in').onclick = () => zoom(.7);
+$('zoom-out').onclick = () => zoom(1.43);
+$('size').oninput = e => {
+  brushRadius = +e.target.value * 1000;
+  $('size-out').textContent = (brushRadius / 1000).toFixed(brushRadius % 1000 ? 1 : 0) + ' km';
+  if (lastHit) drawCursor(lastHit);
+};
+$('strength').oninput = e => {
+  strength = +e.target.value / 100;
+  $('strength-out').textContent = e.target.value + '%';
+};
+$('sea').oninput = e => { $('sea-out').textContent = e.target.value + ' m'; };
+$('sea').onchange = e => replaceWorld({ ...world, sea: +e.target.value }, { record: true });
+$('sun').oninput = e => {
+  sunAngle = +e.target.value;
+  setSun();
+};
+$('toggle-panel').onclick = () => $('panel').classList.toggle('collapsed');
+
+// ---------- camera and modes ----------
+
+function orbitDirection() {
+  const c = Math.cos(orbitLat);
+  return new THREE.Vector3(Math.sin(orbitLon) * c, Math.sin(orbitLat), Math.cos(orbitLon) * c);
+}
+
+function basis(d) {
+  const e = new THREE.Vector3(0, 1, 0).cross(d);
+  if (e.lengthSq() < 1e-12) e.set(1, 0, 0);
+  else e.normalize();
+  const n = new THREE.Vector3().crossVectors(d, e).normalize();
+  return { e, n };
+}
+
+function setMode(m, location = null) {
+  if (m === mode && !location) return;
+  if (m === 'survey') {
+    normal.copy(location || orbitDirection()).normalize();
+    surveyHeight = 3200;
+    pitch = -.24;
+    yaw = .25;
+    mode = 'survey';
+    $('panel').classList.add('survey-hidden');
+    $('panel').style.display = 'none';
+    $('move-pad').classList.remove('hide');
+    $('crosshair').classList.remove('hide');
+    $('tip').textContent = 'WASD travel · Q/E altitude · Shift boost · drag to look · scroll to descend';
+    view.className = 'survey';
+  } else {
+    if (mode === 'survey') {
+      orbitLat = Math.asin(normal.y);
+      orbitLon = Math.atan2(normal.x, normal.z);
+      orbitAlt = Math.max(8000, surveyHeight + field(compiled, normal.toArray()).surface + 5000);
+    }
+    mode = 'orbit';
+    $('panel').style.display = '';
+    $('panel').classList.remove('survey-hidden');
+    $('move-pad').classList.add('hide');
+    $('crosshair').classList.add('hide');
+    $('tip').textContent = 'Drag to paint · right-drag / Shift-drag to rotate · scroll to zoom · Alt-click to explore';
+    view.className = rotateTool ? 'survey' : 'paint';
+  }
+  cursor.visible = false;
+  keys.clear();
+  $('orbit').classList.toggle('active', mode === 'orbit');
+  $('survey').classList.toggle('active', mode === 'survey');
+}
+
+$('orbit').onclick = () => setMode('orbit');
+$('survey').onclick = () => setMode('survey');
+
+function updateCamera(dt) {
+  if (mode === 'orbit') {
+    const d = orbitDirection();
+    const min = Math.max(110, field(compiled, d.toArray()).surface + 45);
+    orbitAlt = clamp(orbitAlt, min, 510000);
+    worldEye.copy(d).multiplyScalar(RADIUS + orbitAlt);
+    forward.copy(d).negate();
+    up.copy(basis(d).n);
+  } else {
+    const { e, n } = basis(normal);
+    const heading = n.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(e, Math.sin(yaw));
+    const right = e.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(n, -Math.sin(yaw));
+    const mov = new THREE.Vector3();
+    if (keys.has('KeyW') || keys.has('ArrowUp')) mov.add(heading);
+    if (keys.has('KeyS') || keys.has('ArrowDown')) mov.sub(heading);
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) mov.sub(right);
+    if (keys.has('KeyD') || keys.has('ArrowRight')) mov.add(right);
+    const speed = (22 + surveyHeight * .075) * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5 : 1);
+    if (mov.lengthSq() > 0) {
+      normal.addScaledVector(mov.normalize(), speed * dt / RADIUS).normalize();
+    }
+    const ascent = Math.max(12, surveyHeight * .8) * dt;
+    if (keys.has('KeyE')) surveyHeight += ascent;
+    if (keys.has('KeyQ')) surveyHeight -= ascent;
+    surveyHeight = clamp(surveyHeight, 3, 60000);
+    const height = field(compiled, normal.toArray()).surface;
+    worldEye.copy(normal).multiplyScalar(RADIUS + height + surveyHeight);
+    const b = basis(normal);
+    forward.copy(b.n).multiplyScalar(Math.cos(yaw))
+      .addScaledVector(b.e, Math.sin(yaw))
+      .multiplyScalar(Math.cos(pitch))
+      .addScaledVector(normal, Math.sin(pitch))
+      .normalize();
+    up.copy(normal);
+  }
+
+  origin.copy(worldEye);
+  camera.position.set(0, 0, 0);
+  camera.up.copy(up);
+  camera.lookAt(forward);
+  camera.near = mode === 'survey' && surveyHeight < 120 ? .12 : .7;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+  atmosphere.position.copy(origin).negate();
+  const altitude = worldEye.length() - RADIUS;
+  const sky = mode === 'survey' ? clamp(1 - surveyHeight / 17000, 0, 1) : 0;
+  scene.background.set('#040911').lerp(skyColor, sky * .65);
+  stars.material.opacity = .65 * (1 - sky);
+  atmosphere.visible = altitude > RADIUS * .035;
+  for (const o of treeCache.values()) if (o.group) o.group.position.copy(o.t.center).sub(origin);
+}
+
+// ---------- picking and brush input ----------
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let lastHit = null;
+let gesture = null;
+
+function getHit(e) {
+  const rect = view.getBoundingClientRect();
+  pointer.set(
+    (e.clientX - rect.left) / rect.width * 2 - 1,
+    -((e.clientY - rect.top) / rect.height * 2 - 1)
+  );
+  raycaster.setFromCamera(pointer, camera);
+
+  // Terrain meshes first; the base-sphere fallback must never gate mountain or raised-coast hits (LP-06).
+  const meshes = terrain.visibleMeshes() || [];
+  if (meshes.length) {
+    for (const mesh of meshes) mesh.updateMatrixWorld();
+    const hits = raycaster.intersectObjects(meshes, false);
+    if (hits.length) {
+      const point = hits[0].point.clone().add(origin);
+      if (point.lengthSq() > 1e-12) return point.normalize();
+    }
+  }
+
+  const dir = raycaster.ray.direction;
+  const b = worldEye.dot(dir);
+  const c = worldEye.lengthSq() - RADIUS * RADIUS;
+  const disc = b * b - c;
+  if (disc < 0) return null;
+  const t = -b - Math.sqrt(disc);
+  if (t <= 0) return null;
+  const hit = worldEye.clone().addScaledVector(dir, t);
+  return hit.lengthSq() > 0 ? hit.normalize() : null;
+}
+
+function drawCursor(d) {
+  if (mode !== 'orbit' || rotateTool || !d) {
+    cursor.visible = false;
+    return;
+  }
+  const b = basis(d);
+  const angle = brushRadius / RADIUS;
+  const arr = [];
+  for (let i = 0; i < 96; i++) {
+    const a = i * Math.PI * 2 / 96;
+    const n = d.clone()
+      .multiplyScalar(Math.cos(angle))
+      .addScaledVector(b.e, Math.sin(angle) * Math.cos(a))
+      .addScaledVector(b.n, Math.sin(angle) * Math.sin(a))
+      .normalize();
+    const r = RADIUS + field(compiled, n.toArray()).surface + Math.max(12, orbitAlt * .0008);
+    const p = n.multiplyScalar(r).sub(origin);
+    arr.push(p.x, p.y, p.z);
+  }
+  cursor.geometry.dispose();
+  cursor.geometry = new THREE.BufferGeometry();
+  cursor.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  cursor.visible = true;
+}
+
+function slerpDirection(a, b, t) {
+  const d = clamp(dot(a, b), -1, 1);
+  if (d > 0.9999999) {
+    return unit(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+  }
+  const angle = Math.acos(d);
+  if (angle < 1e-6) return [...a];
+  const s = Math.sin(angle);
+  const wa = Math.sin((1 - t) * angle) / s;
+  const wb = Math.sin(t * angle) / s;
+  return unit(a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb);
+}
+
+function addDab(hit) {
+  if (!hit || !gesture) return;
+  if (world.strokes.length + gesture.dabs.length >= MAX_STROKES) return;
+  const direction = hit.toArray();
+  const last = gesture.dabs.at(-1);
+  if (!last) {
+    gesture.dabs.push(makeStroke(tool, direction, brushRadius, strength));
+    return;
+  }
+
+  const step = brushRadius / RADIUS * .21;
+  const angle = Math.acos(clamp(dot(last.d, direction), -1, 1));
+  if (angle <= 1e-9) return;
+  if (angle <= step) {
+    gesture.dabs.push(makeStroke(tool, direction, brushRadius, strength));
+    return;
+  }
+
+  // Walk the great circle between hits so fast pointer moves leave no gaps.
+  const total = Math.ceil(angle / step);
+  for (let i = 1; i <= total; i++) {
+    if (world.strokes.length + gesture.dabs.length >= MAX_STROKES) break;
+    const dir = i === total ? direction : slerpDirection(last.d, direction, i / total);
+    gesture.dabs.push(makeStroke(tool, dir, brushRadius, strength));
+  }
+}
+
+// ---------- pointer, wheel, keyboard ----------
+
+view.addEventListener('contextmenu', e => e.preventDefault());
+
+view.addEventListener('pointerdown', e => {
+  if (e.button !== 0 && e.button !== 2 && e.button !== 1) return;
+  if (gesture) return;
+  view.focus({ preventScroll: true });
+  try { view.setPointerCapture(e.pointerId); } catch (err) {}
+
+  if (mode === 'orbit' && e.altKey && e.button === 0) {
+    const hit = getHit(e);
+    if (hit) setMode('survey', hit);
+    if (view.hasPointerCapture(e.pointerId)) view.releasePointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
+
+  const paint = mode === 'orbit' && e.button === 0 && !e.shiftKey && !rotateTool;
+  gesture = { paint, x: e.clientX, y: e.clientY, dabs: [], pointer: e.pointerId };
+  if (paint) {
+    lastHit = getHit(e);
+    addDab(lastHit);
+    drawCursor(lastHit);
+  } else {
+    view.classList.add('drag');
+    cursor.visible = false;
+    lastHit = null;
+  }
+  e.preventDefault();
+});
+
+view.addEventListener('pointermove', e => {
+  if (gesture && gesture.pointer === e.pointerId) {
+    const dx = e.clientX - gesture.x;
+    const dy = e.clientY - gesture.y;
+    gesture.x = e.clientX;
+    gesture.y = e.clientY;
+    if (!gesture.paint) {
+      if (mode === 'orbit') {
+        orbitLon -= dx * .005;
+        orbitLat = clamp(orbitLat + dy * .005, -Math.PI / 2 + .001, Math.PI / 2 - .001);
+      } else {
+        yaw -= dx * .004;
+        pitch = clamp(pitch - dy * .004, -1.45, 1.45);
+      }
+      return;
+    }
+    lastHit = getHit(e);
+    addDab(lastHit);
+    drawCursor(lastHit);
+  } else if (mode === 'orbit') {
+    lastHit = getHit(e);
+    drawCursor(lastHit);
+  }
+});
+
+function endGesture(e, cancel = false) {
+  if (!gesture || gesture.pointer !== e.pointerId) return;
+  const g = gesture;
+  gesture = null;
+  view.classList.remove('drag');
+  if (!cancel && g.paint && g.dabs.length) {
+    const next = { ...world, strokes: [...world.strokes, ...g.dabs] };
+    const dirtyCaps = g.dabs.map(s => ({ d: s.d, r: s.r }));
+    replaceWorld(next, { record: true, dirtyCaps });
+    if (world.strokes.length >= MAX_STROKES) toast('Prototype edit limit reached. Export or undo edits.');
+  }
+  if (view.hasPointerCapture(e.pointerId)) view.releasePointerCapture(e.pointerId);
+}
+
+view.addEventListener('pointerup', e => endGesture(e));
+view.addEventListener('pointercancel', e => endGesture(e, true));
+view.addEventListener('lostpointercapture', e => {
+  if (gesture && gesture.pointer === e.pointerId) endGesture(e, true);
+});
+view.addEventListener('pointerleave', () => {
+  if (!gesture) {
+    lastHit = null;
+    cursor.visible = false;
+  }
+});
+
+function zoom(factor) {
+  if (mode === 'orbit') orbitAlt *= factor;
+  else surveyHeight = clamp(surveyHeight * factor, 3, 60000);
+  lastHit = null;
+  cursor.visible = false;
+}
+view.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoom(Math.exp(clamp(e.deltaY, -220, 220) * .0015));
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
+    e.preventDefault();
+    save();
+    return;
+  }
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
+    e.preventDefault();
+    if (e.shiftKey) redoWorld();
+    else undoWorld();
+    return;
+  }
+  if (mode === 'survey' && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+    keys.add(e.code);
+    e.preventDefault();
+  }
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('blur', () => {
+  keys.clear();
+  if (gesture) {
+    gesture = null;
+    view.classList.remove('drag');
+  }
+});
+
+for (const b of $('move-pad').querySelectorAll('button')) {
+  b.addEventListener('pointerdown', e => {
+    try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    keys.add(b.dataset.key);
+    e.preventDefault();
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    b.addEventListener(ev, () => keys.delete(b.dataset.key));
+  }
+}
+
+// ---------- frame loop ----------
+
+function resize() {
+  renderer.setSize(view.clientWidth, view.clientHeight, false);
+  camera.aspect = view.clientWidth / Math.max(1, view.clientHeight);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+let prev = performance.now();
+let lastHUD = 0;
+let frameMs = 1000 / 60;
+let frame = 0;
+let booted = false;
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const rawDt = Math.max(0.0001, (now - prev) / 1000);
+  prev = now;
+  const dt = clamp(rawDt, .001, .05);
+  // FPS uses the real unclamped frame interval so long frames are visible (LP-07).
+  frameMs = frameMs * .8 + Math.min(rawDt, 2) * 1000 * .2;
+  const fps = 1000 / frameMs;
+  frame++;
+
+  updateCamera(dt);
+  terrain.update(worldEye, mode, origin, now);
+  updateTrees(now);
+  if (cursor.visible && lastHit && frame % 3 === 0) drawCursor(lastHit);
+  renderer.render(scene, camera);
+
+  if (!booted) {
+    const visibleTiles = terrain.stats ? terrain.stats.visible : 0;
+    if (visibleTiles > 0 || now - bootTime > 8000) {
+      booted = true;
+      hideLoading();
+      if (bootToast) {
+        toast(bootToast);
+        bootToast = '';
+      }
+    }
+  }
+
+  if (now - lastHUD > 300) {
+    lastHUD = now;
+    const d = worldEye.clone().normalize();
+    const sample = field(compiled, d.toArray());
+    const agl = worldEye.length() - RADIUS - sample.surface;
+    const a = Math.asin(clamp(d.y, -1, 1)) * 180 / Math.PI;
+    const b = Math.atan2(d.x, d.z) * 180 / Math.PI;
+    const stats = terrain.stats || {};
+    const visibleTiles = stats.visible ?? 0;
+    $('mode-stat').textContent = mode === 'orbit' ? 'God' : 'Survey';
+    $('alt-stat').textContent = agl >= 1000 ? (agl / 1000).toFixed(1) + ' km' : Math.max(0, agl).toFixed(0) + ' m';
+    $('coord-stat').textContent =
+      `${Math.abs(a).toFixed(1)}°${a >= 0 ? 'N' : 'S'} ${Math.abs(b).toFixed(1)}°${b >= 0 ? 'E' : 'W'}`;
+    $('tile-stat').textContent =
+      `${visibleTiles} tiles${vegetation.visible && treeCount ? ' · ' + treeCount.toLocaleString() + ' trees' : ''}`;
+    $('fps-stat').textContent = Math.round(fps) + ' fps';
+    $('save-stat').textContent = saveStatus || 'Not saved';
+  }
+}
+
+// ---------- startup and debug surface ----------
+
+resize();
+syncUI();
+updateCamera(0);
+view.className = 'paint';
+$('orbit').classList.add('active');
+$('survey').classList.remove('active');
+terrain.setWorld(compiled, { dirtyCaps: null });
+const bootTime = performance.now();
 requestAnimationFrame(tick);
-renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();toast('Graphics context lost. Save your world and refresh the page.');});
+
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  toast('Graphics context lost. Save your world and refresh the page.');
+});
+
 // Debug surface: exposes serializable state, not game rules through render nodes.
-window.planetDebug={getWorld:()=>structuredClone(world),sample:(d)=>field(compiled,unit(...d)),stats:()=>({mode,tiles:visible.length,cache:cache.size,trees:treeCount,radius:RADIUS,eye:worldEye.toArray()})};
+window.planetDebug = {
+  getWorld: () => structuredClone(world),
+  sample: d => field(compiled, unit(...d)),
+  stats: () => {
+    const t = terrain.stats || {};
+    return {
+      mode,
+      tiles: t.visible ?? 0,
+      cache: t.cache ?? 0,
+      trees: treeCount,
+      radius: RADIUS,
+      eye: worldEye.toArray(),
+      generator: world.generator,
+      pending: t.pending ?? 0,
+      resolved: t.resolved ?? undefined,
+      workers: t.workers ?? 0,
+      fallback: !!t.fallback
+    };
+  }
+};

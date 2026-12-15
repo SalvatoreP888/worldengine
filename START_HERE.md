@@ -1,23 +1,23 @@
-# Living Planet — Complete Agent Handoff
+# Living Planet — Agent Handoff (v0.2.0 · World Generation v2)
 
-**Game baseline:** v0.1.0 · **Handoff edition:** 1 · **Prepared:** December 5, 2026  
-**Owner:** Sal · **Approved direction:** Three.js, one 100 km-radius planet, eventual downloadable PC game.
+**Game version:** 0.2.0 (world generation v2) · **Save format:** 2 · **Generators:** 2 (default) and 1 (locked legacy) · **Updated:** 2026-12-15  
+**Owner:** Sal · **Approved direction:** Three.js, one fixed 100 km-radius planet, eventual downloadable PC game.
 
-Sal's assessment of the existing build: **“THIS IS A SOLID PROTOTYPE!”** His current request is to package the project and its documentation for another agent. The runtime source in `project/` is preserved byte for byte from the supplied source ZIP. This handoff adds documentation, examples, verification tools, and the exact pinned Three.js distribution.
+The approved v0.1 prototype has been upgraded to **world generation v2**: controllable seeded generation with baked elevation/water grids, erosion/hydrology, lakes and rivers, climate-driven blended biomes, a worker terrain/tree engine with revision swap and dirty-cap reuse, analytic normals, a per-fragment gen2 colour shader, new generator controls, and save format version 2 with legacy v1 migration. The original v0.1 source artifacts remain preserved under `originals/` and `prototype/`; the locked generator 1 evaluator (`project/src/v1.mjs`) keeps v1 worlds pixel-compatible (field, colours, trees verified by golden tests).
 
 ## What to open first
 
-1. Read [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) for the concise continuation brief.
-2. Read [AGENTS.md](AGENTS.md) for project-specific working guidance.
-3. Read [the current scope](docs/01-PRODUCT-VISION-AND-SCOPE.md) and [setup guide](docs/02-SETUP-AND-OPERATIONS.md).
-4. Inspect [the architecture](docs/03-ARCHITECTURE.md), then the actual files in `project/src/`.
-5. Read [known issues](docs/09-KNOWN-ISSUES.md) and [testing requirements](docs/10-TESTING-AND-ACCEPTANCE.md) before promising new features or performance.
+1. [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) — concise continuation brief.
+2. [AGENTS.md](AGENTS.md) — updated project working guidance for v2.
+3. [Current scope](docs/01-PRODUCT-VISION-AND-SCOPE.md) and [setup/QA](docs/02-SETUP-AND-OPERATIONS.md).
+4. [Architecture](docs/03-ARCHITECTURE.md), [world generation](docs/04-WORLD-GENERATION.md), [rendering/cameras](docs/05-RENDERING-AND-CAMERAS.md), then actual files in `project/src/`.
+5. [Known issues](docs/09-KNOWN-ISSUES.md), [testing/acceptance](docs/10-TESTING-AND-ACCEPTANCE.md), and [verification report](verification/VERIFICATION-REPORT.md) before promising features or performance.
 
-The combined `Living-Planet-Handoff-Guide.md` is a convenient single-document reading copy. The individual documents and actual code remain the precise references.
+The combined `Living-Planet-Handoff-Guide.md` is a **legacy v0.1 reading copy**; v2 changes are documented in the individual guides (00–12) and the design spec in `docs/superpowers/specs/`.
 
 ## Fastest local start
 
-From this folder, with Node.js and npm available:
+From this folder, with Node.js and npm on PATH (on this Windows machine Node is not on PATH — use `& 'C:\Users\sal\.unsloth\node\node.exe'`):
 
 ```sh
 cd project
@@ -25,48 +25,55 @@ npm install --offline --ignore-scripts --no-save --package-lock=false --no-audit
 npm start
 ```
 
-Open `http://localhost:5173` in a desktop browser with WebGL enabled. The offline install uses the supplied official npm package and does not need an internet download. It still requires Node.js/npm to be installed on the destination computer. The source advertises Node 18+; the handoff checks use the runtime recorded in `verification/`.
+Open `http://localhost:5173` in a desktop browser with WebGL + module worker support. The offline install uses the supplied official `three@0.160.1` package. The source declares Node 18+; recorded checks used Node **24.18.0**.
 
-Run existing tests from `project/`:
+Run tests from `project/`:
 
 ```sh
-npm test
+node --test tests/*.test.mjs      # or npm test
 ```
 
-From the handoff root, check the package and sample worlds:
+From the repository root:
 
 ```sh
-node tools/verify-handoff.mjs
 node tools/check-examples.mjs
+node tools/browser/smoke.mjs                 # headless Chrome smoke (needs Chrome)
+node tools/qa/worldgen-playthrough.mjs       # 39-check v2 browser playthrough (SwiftShader)
+node tools/verify-handoff.mjs                # verifies the regenerated edition-2 MANIFEST.json
 ```
 
 ## What is actually here
 
 | Folder or file | Purpose |
 |---|---|
-| `project/` | Canonical editable source recovered from the original ZIP; vanilla JavaScript ES modules |
-| `prototype/Living_Planet_v0.1.html` | Original combined HTML prototype; imports Three.js from a CDN |
-| `prototype/Living_Planet_Offline.html` | Repackaged single-file build with the same game code and embedded pinned Three.js module; see verification status |
-| `vendor/three-0.160.1.tgz` | Complete official pinned Three.js npm distribution for offline installation |
-| `docs/` | Product requirements, engineering documentation, controls, limitations, acceptance tests, roadmap, provenance, and extension contracts |
-| `schemas/` | Documented v1 save schema; runtime validation remains authoritative |
-| `examples/` | Three newly created example world files, not previously saved personal worlds |
-| `tools/` | Package verification, sample validation, and repeatable standalone-build utilities |
-| `verification/` | Recorded checks, versions, outputs, and limits of verification |
-| `references/` | Original user-provided planet image and historical planning document |
-| `originals/` | Untouched source ZIP and separately supplied README/HTML variants |
-| `MANIFEST.json` | File sizes and SHA-256 digests; excludes itself |
+| `project/` | Canonical editable source: vanilla ES modules + module workers, Three.js 0.160.1 pinned; v0.2.0 |
+| `project/src/` | `core`, `v1`, `grid`, `gen2`, `world`, `terrain-core`, `terrain-material`, `terrain.worker`, `terrain`, `game` + `style.css` |
+| `project/tests/` | 5 test files (world, gen2, grid, terrain, v1-golden + fixture) — 48 tests observed passing |
+| `prototype/Living_Planet_v0.1.html` | Preserved original v0.1 combined HTML (CDN Three.js) — historical |
+| `prototype/Living_Planet_Rebuilt.html` | Regenerated v2 CDN single-file build (256,629 bytes); smoke-checked in headless Chrome |
+| `prototype/Living_Planet_Offline.html` | Regenerated v2 offline single-file build with embedded Three.js (1,673,681 bytes); smoke-checked over HTTP (4 workers) and `file://` (fallback, 0 workers) |
+| `vendor/three-0.160.1.tgz` | Official pinned Three.js distribution for offline installation |
+| `docs/` | 12 guides (updated for v2), v2 design spec under `superpowers/specs/` |
+| `schemas/` | `planet-v2.schema.json` (v2 + accepted v1 input); historical `planet-v1.schema.json` |
+| `examples/` | `generated-world.planet.json` (canonical v2, seed 17, grid n=128, ~533 KB) + two legacy v1 fixtures (`blank-ocean`, `painted-island`) |
+| `tools/` | Standalone builder (multi-module + worker), example/manifest checkers, `browser/` CDP harness, `qa/` playthrough scripts |
+| `verification/` | Edition-1 historical records plus the "World generation v2 verification (2026-12-15)" section |
+| `references/` | Original planet image and historical planning document (superseded stack/radius) |
+| `originals/` | Untouched v0.1 handoff inputs |
+| `MANIFEST.json` | Handoff edition 2 snapshot (game 0.2.0, 2026-12-15), verified by `tools/verify-handoff.mjs` |
 
 ## Current functionality in one paragraph
 
-The prototype defines a sphere with a fixed radius of **100,000 meters**. It supports an ocean canvas, seeded terrain generation, land/ocean/height/biome painting, sea-level and sunlight controls, God/orbit view, a height-following survey camera, procedural nearby conifer trees, undo/redo, one manual local save slot, and JSON import/export. It uses an adaptive cube-sphere mesh and camera-relative positioning. This is the starting point the user wants preserved and extended.
+Generator 2 creates seeded 100 km-radius planets with calibrated land fraction (UI 10–80%), three styles (Continents, Archipelago, Highlands), domain-warped continents, mountain belts, thermal erosion, priority-flood hydrology, stream-power carving, lakes/rivers baked into an n=128 u16q grid, climate bands with rain shadow, six continuous-weight land biomes (snow, tundra, desert, savanna, forest, grass) plus shore/ocean/lake, blended per-fragment colour, and density-varying conifers. Eight brushes paint land, ocean, height, and biomes with great-circle drag interpolation and a single 0.05 biome threshold; generator 2 Land/Ocean targets follow sea level. Terrain tiles and tree patches are built in Web Workers with a deterministic quadtree plan, analytic normals, pending→active revision swap (old terrain stays visible), dirty-cap reuse, and bounded fallback. God view, height-following survey, Alt-click/Explore, terrain-first picking, sea/sun controls, undo/redo (35), save format v2 (`living-planet-world-v2`) with legacy v1 migration and corrupt-save backup toast, import/export (2.5 MB limit), and a headless-Chrome QA harness complete the package.
 
 ## Current boundaries
 
-There is no bird avatar, walking-animal controller, rigid-body collision, background worker generator, autosave, world-slot library, bookmarks, water simulation, river system, cave system, dynamic ecosystem, or packaged desktop installer. There is no TypeScript, Vite, React, Rapier, or WebGPU implementation in this baseline. These appeared in earlier planning but are not dependencies of the delivered source.
+Still absent: bird avatar, walking-animal controller, physics/collision, autosave, world-slot library, backup restore UI, bookmarks/player-position persistence, dynamic hydrology from painted strokes, runtime weather/erosion, caves, distant canopy LOD/impostors, ecology, desktop installer, TypeScript/Vite/React/WebGPU/Rapier. Generator 1 worlds intentionally keep v0.1's look (no lakes/rivers/new biomes, vertex colours). World baking is still synchronous on the main thread behind the loading overlay. Grid resolution (~1.56 km at n=128) limits river/lake detail. Verify hardware performance; standalone v2 HTML builds exist and smoke-check over HTTP (workers active); direct `file://` opens fell back to main-thread terrain (0 healthy workers), so serve over HTTP and re-verify before distribution claims.
 
-The nine existing world-model tests pass in this handoff environment. Read `verification/VERIFICATION-REPORT.md` for the exact additional checks and browser/rendering limits. The user's positive assessment is valuable feedback, but does not establish hardware-independent performance or formal acceptance of every edge case.
+## Evidence snapshot
+
+Recorded in this workspace: **48 unit tests pass** across 5 files; `tools/check-examples.mjs` passes; `tools/qa/worldgen-playthrough.mjs` passes **39/39 checks** in headless Chrome using **SwiftShader software WebGL** (not a hardware benchmark). Tests/QA cover generator controls, styles/land targets, paint interpolation, biome thresholds, sea-relative targets, lakes/rivers, trees, analytic normals, gen2 shader injection, save/reload/migration, corrupt-save backup, import/export, mobile layout, and no blank terrain frames. See `verification/VERIFICATION-REPORT.md` for exact scope and limits.
 
 ## Recommended first continuation task
 
-Establish a reproducible browser baseline on named hardware, preserve the user's world and visual direction, fix verified defects in place, then improve terrain continuity, editing responsiveness, and save reliability before adding the first bird controller. Keep the current 100 km radius unless Sal asks to change it.
+Run the playthrough and a manual session on named GPU hardware; capture real frame times/memory and review the gen2 shader, lake/river shapes, and tree transitions. Full playthrough on the regenerated standalone HTML over HTTP is still worthwhile; fix the remaining stale v1 schema prose if desired. Then harden persistence (backup restore/autosave/slots, import grid-decode error handling) before adding bird flight and a walking animal on top of the canonical field/grid with proper collision and terrain-readiness gates.

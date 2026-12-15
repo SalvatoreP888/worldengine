@@ -1,46 +1,54 @@
-# Living Planet — World Forge 0.1
+# Living Planet — World Forge 0.2 (World Generation v2)
 
-A first Three.js planetary sandbox, not a finished game. One scene and one world-coordinate terrain field, with a fixed 100,000 m radius at base sea level (125,663.7 km² surface, 628.3 km circumference). Source is vanilla ES modules; Three.js is pinned to 0.160.1 for reproducibility.
+A Three.js planetary sandbox, not a finished game. One scene and one world-coordinate terrain definition, with a fixed 100,000 m radius at base sea level (125,663.7 km² surface, 628.3 km circumference). Source is vanilla ES modules; Three.js is pinned to 0.160.1 for reproducibility. No build/transpile step.
 
 ## Run on your PC or Mac
 
-1. Install Node.js 18 or newer.
-2. Extract the ZIP and open a terminal in `living-planet`.
-3. Run `npm install` once (requires internet).
-4. Run `npm start` and open http://localhost:5173.
+1. Install Node.js 18 or newer (checks here used Node 24.18.0; on the current Windows workspace Node is at `C:\Users\sal\.unsloth\node\node.exe`, not on PATH).
+2. Open a terminal in this `project/` folder.
+3. `npm install` once (requires internet), **or** use the bundled offline package from the repository root:
+   `npm install --offline --ignore-scripts --no-save --package-lock=false --no-audit --no-fund ../vendor/three-0.160.1.tgz`
+4. Run `npm start` and open http://localhost:5173. A WebGL-capable desktop browser with module Web Worker support is required.
 
-For a quick trial without Node.js, open the separate `Living_Planet_v0.1.html` file in a WebGL-capable desktop browser. It imports the pinned Three.js module from a public CDN, so internet access is required. The full project uses a locally installed library and does not require a CDN after installation. This is not an Electron installer yet.
+The preserved v0.1 single-file prototype (`../prototype/Living_Planet_v0.1.html`) imports Three.js from a public CDN and is kept as a historical baseline. `../prototype/Living_Planet_Rebuilt.html` (CDN) and `../prototype/Living_Planet_Offline.html` (embedded Three.js) are v2 single-file builds regenerated with `tools/build-standalone.mjs`; in headless-Chrome smoke checks both booted v2 worlds over HTTP with 4 workers and from `file://` via main-thread fallback (0 workers). None is an Electron installer.
 
 ## First play session
 
-- The initial world is ocean-covered. Paint Land to build continents; Generate creates a new seeded starting planet. Blank ocean clears terrain (undoable).
-- Select a brush, adjust its radius and strength, and click or drag on the globe. Release the pointer to commit the stroke. Forest, grass, desert and snow change exposed land biomes; they do not create land by themselves.
-- Scroll or use +/- to zoom. Right-drag, Shift-drag, or the Rotate / pan tool turns the globe. Alt-click a point on the globe or click Explore to enter the survey camera.
-- Explore: drag to look, WASD / arrow keys to move, Q/E to descend/ascend, Shift for boost, scroll or +/- for altitude. On narrow screens, on-screen movement buttons appear. God view returns to orbit.
-- Save stores one named planet in the browser's local storage. Export downloads portable versioned `.planet.json` files; Import reopens those files. Export is preferable for backups. Undo/redo records up to 35 editing actions in memory; it is not persisted across restarts.
+- The initial world is ocean-covered; on later launches a valid local save is restored (`living-planet-world-v2`, or legacy `living-planet-world-v1` migrated to generator 1).
+- **Planet controls:** enter a **Seed** (0–4294967295), choose **Land %** (10–80), **Style** (Continents / Archipelago / Highlands), and click **Generate**. **Random** picks a fresh seed and generates; **Blank ocean** clears terrain to a generator-2 canvas. Generate bakes a cube-sphere elevation + water grid (n=128) with lakes, rivers, climate biomes, and calibrated land share; it briefly shows a loading overlay while baking and is undoable. Changing the sliders alone does not regenerate.
+- **Paint:** select a brush, adjust radius and strength, and click or drag on the globe. Fast drags are interpolated along the sphere; release commits one undo step. Forest/Grass/Desert/Snow change exposed land biomes in generator 2 when local strength > 5% and terrain is above sea + 28 m (not water/lake). Land/Ocean targets follow sea level in generator 2. Legacy v1 worlds keep the original rules and appearance.
+- **Camera:** scroll or use +/− to zoom. Right-drag, Shift-drag, or Rotate / pan turns the globe. Alt-click a point or click Explore to enter the height-following survey camera. In survey: drag to look, WASD/arrows move, Q/E descend/ascend, Shift boosts, scroll/+/− changes altitude. God view returns to orbit.
+- **Save/export:** Save stores one named planet in browser local storage (including the baked grid). Export downloads portable `.planet.json` files; Import reopens v2 or legacy v1 files up to 2,500,000 bytes. A corrupt local save is copied to `living-planet-world-v2-backup` (or `-v1-backup`) and a toast explains the fresh fallback; there is no backup restore UI yet. Undo/redo keeps up to 35 in-memory snapshots (not persisted).
 
 ## Architecture
 
-- `src/world.mjs`: authoritative meter-scale spherical field, seeded fractal terrain, authored spherical brush strokes, biome and sea-level evaluation, versioned save validation, fixed tree-placement grid.
-- `src/game.mjs`: Three.js rendering, 6-face cube-sphere quadtree terrain patch selection, incremental mesh generation and cache, skirts at LOD boundaries, floating camera-relative origin, atmosphere and stars, deterministic near-surface instanced trees, orbit and free-flight survey cameras, UI bindings.
-- `src/style.css` and `index.html`: compact DOM HUD, editing panel, responsive input surfaces.
-- `tests/world.test.mjs`: node tests for radius, paint edits, locality, seed determinism, face and LOD coordinate consistency, save integrity and tree identity.
+- `src/core.mjs`: shared constants (`RADIUS = 100000`, `VERSION = 2`, `GENERATOR = 2`), math, hash/value-noise/fbm, cube-face addressing, base64, great-circle interpolation, direction normalization.
+- `src/v1.mjs`: locked legacy generator 1 evaluator (original field, colours, trees) so old saves stay pixel-compatible.
+- `src/grid.mjs`: cube-face grid topology/neighbours/duplicate sync, generator-2 raw recipe, land calibration, thermal erosion, priority-flood hydrology + flow accumulation + stream-power carving, lakes/rivers, `u16q` encoding, bilinear sampling with smooth water reconstruction.
+- `src/gen2.mjs`: generator-2 field (grid + detail + indexed strokes + climate + biome weights + water), blended colour, canopy density and trees.
+- `src/world.mjs`: public facade — constructors, `generateWorld`, `compileWorld` (grid decode cache + spatial stroke buckets), dispatching `field`/`terrainColor`/`treeAt`, `validateWorld` (v1/v2, normalized directions, v2 settings/grid).
+- `src/terrain-core.mjs`: pure tile geometry (32×32 quads + skirt, analytic normals, gen2 colour attributes), tree patch data, tile bounds, dirty-cap intersection.
+- `src/terrain-material.mjs`: legacy vertex-colour material and per-fragment generator-2 colour shader material (palette synced from `gen2.mjs`).
+- `src/terrain.worker.mjs`: module worker compiling world revisions and building tile/tree payloads with transferred buffers.
+- `src/terrain.mjs`: `TerrainManager` — deterministic quadtree plan, worker pool, pending→active revision swap keeping old terrain visible, dirty-cap geometry reuse, per-revision materials, off-thread tree requests, bounded main-thread fallback, stats.
+- `src/game.mjs`: scene, cameras, input/editing, generator controls, tree instancing, saves/import/export, loading overlay, `window.planetDebug`.
+- `src/style.css`, `index.html`: compact DOM HUD, editing panel with generator controls, responsive input surfaces.
+- `tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs` (+ `v1-golden.json`) — 48 Node tests.
 - `server.mjs`: minimal local HTTP development server.
 
 ## Verification and current limitations
 
-Run `npm test` for nine independent world-engine tests. All nine passed in the authoring environment. Both modules also passed `node --check`. Three.js was not available locally and external dependency downloads were blocked, so actual WebGL startup, screenshot quality, pointer behavior, performance, terrain streaming, and save UI have not been end-to-end playtested. The browser dependency-error screen was tested independently. The code is a prototype, not a validated release.
+Run `npm test` from `project/` (or `node --test tests/*.test.mjs`). At the time of writing **48 unit tests pass** (including generator-1 golden comparisons, land calibration, hydrology, stroke index, biome thresholds, grid encoding, analytic normals, shader attributes, tree patch data, dirty-cap bounds). `tools/check-examples.mjs` passes and the headless-Chrome playthrough (`tools/qa/worldgen-playthrough.mjs`) passes **38/38 checks** under software WebGL (SwiftShader): generator controls, land targets, paint interpolation, undo/redo, lakes/biomes, survey flight/trees, no blank terrain frames, save/reload, legacy v1 boot/import, import/export, corrupt-save backup, mobile layout, and no console errors. SwiftShader is not a hardware benchmark; no named-GPU performance run or manual human playthrough is recorded.
 
-- Survey is a free camera, not yet a modeled bird or walking animal. Height is sampled from the spherical field; there is no rigid-body physics or obstacle collision.
-- Terrain meshes are incrementally generated on the main thread; there is a bounded patch cache and stable terrain function, but no worker streaming or performance benchmarks yet. Patch skirts reduce seams, but visual crack handling still requires testing.
-- Ocean is a colored sea-level surface rather than a fluid simulation. Clouds, rivers, caves, weather, and ecological simulation are deferred.
-- Nearby forests use stylized procedural conifers; orbit shows biome color, not literal trees. No persistent single-tree editing yet.
-- Paint edits apply on release, invalidate mesh caches, and are capped at 1,600 dabs. Future work: spatial indexing, per-tile dirty regions and undo journals.
-- Save persists the world seed, generation flag, elevation and biome strokes, sea level, and name; it does not persist camera, sunlight, undo history, or character state yet. Browser local storage can be cleared or unavailable; exported files are the durable backup.
+- Survey is still a free camera, not a modeled bird or walking animal. Height follows sampled terrain/water; there is no rigid-body physics, triangle collision, or obstacle/tree collision.
+- Terrain tiles (33×33 + 128-vertex skirt, analytic normals, optional gen2 colour attributes) and tree patches are built in Web Workers with revision checks, dirty-cap reuse, and atomic pending→active swap. World generation (grid bake + hydrology) is still synchronous on the main thread behind the loading overlay. Limits (`MAX_VISIBLE 420`, `MAX_CACHE 700`, `MAX_LEVEL 15`) and worker budgets have not been performance-tuned on real GPUs.
+- Generator 2 samples a baked n=128 grid (nominal cell ≈ 1.56 km), so lakes/rivers are grid-limited and static: painting cannot create new rivers/lakes, and runtime weather/erosion edits are not simulated. Water is a surface level/colour, not a fluid simulation.
+- LOD parent→child swaps and tree patch appearance are discrete; trees hide above 1,300 m clearance and while a terrain revision is pending. Forest colour uses the same canopy density as tree placement.
+- Paint edits are capped at 1,600 dabs; imports at 2.5 MB. Save persists the world (seed, generator, settings, sea, name, strokes, baked grid); it does not persist camera, sunlight, UI settings, undo history, or character state. There is no autosave, multi-slot library, or backup restore UI. Browser local storage is origin-scoped; exported files are the durable backup.
+- Generator 1 (legacy) worlds keep the old four-biome palette, threshold quirks, and vertex-colour rendering without lakes/rivers. The saved grid format v2 is documented in `../docs/06-SAVES-AND-FILE-FORMATS.md`.
 
 ## Next milestones
 
-1. Install dependencies and playtest the globe on actual hardware. Measure orbit, descent, seams, dense forest, repeated edit, and restart behavior.
-2. Improve continuous LOD transitions, worker generation, and terrain/vegetation performance. Validate close-range ground height against visible triangles.
-3. Add a bird avatar with chase camera, movement, flight mechanics, and landing; then a walking animal with local physics and terrain collision.
-4. Extend persistence with bookmarks, player position, world slots and snapshots. Package a desktop build only after stable browser QA.
+1. Run the browser QA and a manual session on named GPU hardware; measure frame times, worker throughput, and memory; review gen2 shader/lake/river/tree visuals; regenerate and verify standalone v2 HTML.
+2. Harden persistence (backup restore, autosave/slots, import error boundary) and document/refresh the release manifest.
+3. Improve LOD transitions, collision/ground clearance, and then add the bird avatar and walking animal on the canonical v2 world.

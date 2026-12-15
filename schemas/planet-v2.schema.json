@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Living Planet v2 planet file (and v1 accepted input)",
+  "description": "Structural approximation of project/src/world.mjs validateWorld (v2). Run that validator as well: it performs base64 grid length checks, direction normalization and name normalization. Additional properties are accepted and discarded by the runtime. The browser import handler separately limits file size to 2,500,000 bytes.",
+  "type": "object",
+  "required": ["version", "radius", "seed", "generated", "sea", "strokes"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {"enum": [1, 2], "description": "1 = legacy file (evaluated with generator 1 and migrated to canonical v2 on import); 2 = canonical v2 format."},
+    "generator": {"enum": [1, 2], "description": "Required in v2 files. 1 = preserved original recipe; 2 = baked global grid + detail engine."},
+    "radius": {"const": 100000, "description": "Fixed base radius in meters."},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "generated": {"type": "boolean"},
+    "sea": {"type": "number", "minimum": -2000, "maximum": 2000},
+    "name": {
+      "description": "Optional. If a string, the importer uses name.slice(0,80) in JavaScript UTF-16 code units without trimming. Any non-string JSON value or absence becomes Untitled world."
+    },
+    "settings": {
+      "type": "object",
+      "description": "Required in v2 files; ignored by generator 1. Unknown properties are dropped.",
+      "required": ["landFraction", "style"],
+      "additionalProperties": true,
+      "properties": {
+        "landFraction": {"type": "number", "minimum": 0.05, "maximum": 0.9},
+        "style": {"enum": ["continents", "archipelago", "highlands"]}
+      }
+    },
+    "grid": {
+      "description": "Generator 2 generated worlds only: baked cube-face elevation and water grids. Must be null for generator 1 and for ocean-canvas (generated:false) worlds.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["n", "encoding", "scale", "offset", "elevation", "water"],
+          "additionalProperties": true,
+          "properties": {
+            "n": {"type": "integer", "minimum": 16, "maximum": 192, "description": "Cells per cube-face edge; vertices per face are (n+1)^2."},
+            "encoding": {"const": "u16q"},
+            "scale": {"const": 0.25},
+            "offset": {"const": -4200},
+            "elevation": {"type": "string", "contentEncoding": "base64", "description": "6*(n+1)^2 little-endian uint16 codes, value = code*scale + offset, quantised from Float32 elevation."},
+            "water": {"type": "string", "contentEncoding": "base64", "description": "Same layout for inland water surface elevation; code 65535 means no inland water."}
+          }
+        }
+      ]
+    },
+    "strokes": {
+      "type": "array",
+      "maxItems": 1600,
+      "description": "Ordered brush dabs. One UI drag may contain many dabs.",
+      "items": {"$ref": "#/$defs/dab"}
+    }
+  },
+  "$defs": {
+    "dab": {
+      "type": "object",
+      "required": ["tool", "d", "r", "s"],
+      "additionalProperties": true,
+      "properties": {
+        "tool": {"enum": ["land", "ocean", "raise", "lower", "forest", "grass", "desert", "snow"]},
+        "d": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "number"},
+          "description": "Planet-centered direction. Runtime additionally requires finite components and 0.9 <= Math.hypot(...d) <= 1.1. Near-unit imported vectors are normalized; already-unit vectors are kept unchanged."
+        },
+        "r": {"type": "number", "minimum": 300, "maximum": 55000, "description": "Brush surface radius in meters."},
+        "s": {"type": "number", "minimum": 0.05, "maximum": 1, "description": "Brush strength."}
+      }
+    }
+  }
+}

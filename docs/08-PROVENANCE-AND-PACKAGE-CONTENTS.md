@@ -1,59 +1,76 @@
 # 08 — Source provenance, variants, and package contents
 
-## Canonical project selection
+## Canonical project and its history
 
-The complete `Living_Planet_Source_v0.1.zip` from the prior build contains eight project files. Those members were extracted into `project/` and checked byte for byte against the original archive. No runtime source was edited while producing this handoff.
+The repository began as a complete handoff of **v0.1.0** (`Living_Planet_Source_v0.1.zip`). Those original v0.1 project files remain available as historical evidence in Git, `originals/`, and `prototype/Living_Planet_v0.1.html`; they are no longer the current runtime. The baseline's original eight-file list and comparison record (`verification/ORIGINAL-SOURCE-COMPARISON.json`) are retained for provenance only.
 
-| Canonical file | Role |
+The canonical, editable application is now the **v0.2.0 world generation v2** source under `project/`:
+
+| File | Role |
 |---|---|
-| `project/package.json` | Version, ES-module mode, start/test scripts, pinned Three.js dependency |
-| `project/server.mjs` | Loopback HTTP server |
-| `project/index.html` | Current DOM and local module entry |
-| `project/src/style.css` | UI layout and styling |
-| `project/src/world.mjs` | World definition, generation, brushes, colors, tree identities, save validator |
-| `project/src/game.mjs` | Renderer, terrain and vegetation management, cameras, editing, UI, persistence |
-| `project/tests/world.test.mjs` | Nine original CPU world-model tests |
-| `project/README.md` | Original build readme, retained as historical documentation |
+| `project/package.json` | Version `0.2.0`, ES-module mode, `start`/`test` scripts, pinned `three@0.160.1` |
+| `project/server.mjs` | Loopback HTTP development server |
+| `project/index.html` | DOM: original controls plus generator controls (`#seed`, `#random-seed`, `#land`, `#land-out`, `#style`) and loading overlay |
+| `project/src/style.css` | Compact dark UI, generator control layout, responsive rules |
+| `project/src/core.mjs` | Constants (`RADIUS=100000`, `VERSION=2`, `GENERATOR=2`), math, hash/noise/fbm, cube-face addressing, base64, `slerpDirection` |
+| `project/src/v1.mjs` | Locked legacy generator 1 evaluator (original field, colour, trees) |
+| `project/src/grid.mjs` | Cube-face grid topology, generator 2 terrain recipe, land calibration, thermal erosion, priority-flood hydrology, stream-power carving, lakes/rivers, `u16q` encode/decode, bilinear sampling |
+| `project/src/gen2.mjs` | Generator 2 field, spatial stroke index, climate/continuous biome weights, blended colour, canopy density and trees |
+| `project/src/world.mjs` | Public world facade: constructors, `generateWorld`, `compileWorld`, `field`, `terrainColor`, `treeAt`, `validateWorld` |
+| `project/src/terrain-core.mjs` | Pure tile geometry buffers, tile descriptors/bounds, dirty-cap intersection helpers |
+| `project/src/terrain-material.mjs` | Terrain materials: legacy vertex-colour material and generator-2 per-fragment colour shader material |
+| `project/src/terrain.worker.mjs` | Module worker: compiles world per revision, builds terrain tiles (and tree patch data if present), transfers buffers |
+| `project/src/terrain.mjs` | `TerrainManager`: quadtree selection, worker pool, revision-tagged pending→active swap, dirty-cap reuse, fallback, stats |
+| `project/src/game.mjs` | Scene, cameras, input/editing, biome controls, tree rendering, saves/import/export, UI wiring, debug surface |
+| `project/README.md` | Player/developer readme updated for v0.2.0 |
 
-The comparison record is `verification/ORIGINAL-SOURCE-COMPARISON.json`. It lists each file's exact SHA-256 and size. `MANIFEST.json` covers the full handoff snapshot, including new documentation and dependency artifacts.
+Tests under `project/tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs`, plus the golden fixture `v1-golden.json` (generated from the pre-upgrade v0.1 implementation). See [10-TESTING-AND-ACCEPTANCE.md](10-TESTING-AND-ACCEPTANCE.md) for counts and coverage.
+
+## Documentation, schemas, tools, and evidence
+
+| Path | Contents |
+|---|---|
+| `docs/01…12-*.md` | Updated v2 product, setup, architecture, world generation, rendering, saves, controls, provenance, known issues, testing, roadmap, extension contracts |
+| `docs/superpowers/specs/2026-12-15-world-generation-v2-design.md` | Approved design and interface contract for world generation v2 (historical design record; code is authoritative where details differ) |
+| `schemas/planet-v2.schema.json` | Draft 2020-12 structural schema for canonical v2 files and accepted v1 input (runtime validator remains authoritative) |
+| `schemas/planet-v1.schema.json` | Preserved legacy v1 schema (its prose still names the old 1.5 MB browser limit; current runtime limit is 2.5 MB) |
+| `examples/` | `generated-world.planet.json` (canonical v2 generator 2, seed 17, grid n=128, 532,877 bytes); `blank-ocean.planet.json` and `painted-island.planet.json` (legacy v1 fixtures used for migration/compatibility checks); `README.md` |
+| `tools/build-standalone.mjs` | Multi-module + worker bundler producing CDN or offline single-file HTML from current `project/` without editing source |
+| `tools/check-examples.mjs` | Runtime validation, JSON round-trip, and CPU determinism checks for all example worlds |
+| `tools/verify-handoff.mjs` | Verifies files listed in `MANIFEST.json` (refreshed for handoff edition 2, 2026-12-15) |
+| `tools/refresh-manifest.mjs` | Regenerates `MANIFEST.json`; stamps game baseline `0.2.0`, handoff edition 2, prepared 2026-12-15 (run for this release) |
+| `tools/browser/` | Zero-dependency CDP browser QA harness: `cdp.mjs`, `smoke.mjs`, `README.md` |
+| `tools/qa/` | `worldgen-playthrough.mjs` (39-check end-to-end v2 browser scenario) |
+| `verification/` | `VERIFICATION-REPORT.md` (baseline edition 1 plus appended "World generation v2 verification (2026-12-15)"), baseline comparison/test records, manifest metadata |
+| `vendor/` | Official pinned `three-0.160.1.tgz`, dependency metadata, Three.js license |
+| `originals/` | Untouched baseline handoff inputs: original source ZIP, older index variant, extra README copy |
+| `prototype/` | `Living_Planet_v0.1.html` (preserved original v0.1 CDN prototype, 40,706 bytes), `Living_Planet_Rebuilt.html` (v2 CDN single-file build, 256,629 bytes) and `Living_Planet_Offline.html` (v2 offline single-file build with embedded Three.js, 1,673,681 bytes); rebuild with `tools/build-standalone.mjs` after source changes |
+| `references/` | Original visual reference image and historical planning document (Unreal / 250–1,000 km proposals superseded) |
 
 ## Why there are multiple HTML files
 
-The user supplied metadata for two separately saved `index.html` files in addition to the complete source ZIP. Both were recovered and retained, with explicit labels to avoid choosing an older entry point accidentally.
-
-| Artifact | Identity and use |
-|---|---|
-| `project/index.html` | Canonical entry point from the source ZIP; 4,827 bytes |
-| `originals/extra-index-a/index.html` | Exact duplicate of the canonical entry point |
-| `originals/extra-index-b/index.html` | Earlier 4,527-byte variant; preserved for provenance, not the current entry point |
-| `originals/extra-readme/README.md` | Exact duplicate of the README inside the source ZIP |
-| `prototype/Living_Planet_v0.1.html` | Original 40,706-byte combined HTML with CDN imports |
-| `prototype/Living_Planet_Offline.html` | New packaging derivative with the same game code and embedded pinned renderer module |
-
-The older index lacks the separate zoom buttons, Rotate/pan control, and save-status HUD element. Its text also predates the current Alt-click hint. Replacing the canonical entry point with that older file would leave DOM bindings in the current game module without required elements.
-
-The single-file prototype is a distribution format, not an independent implementation. During assembly, the canonical world module (with export keywords removed), game body (with its two imports removed), and CSS were checked against the original standalone and rebuilt forms. Results are in `verification/STANDALONE-BUILD-CHECKS.json`.
+The original v0.1 combined HTML (`prototype/Living_Planet_v0.1.html`) and the variants under `originals/` are preserved exactly as historical provenance. The v2 builder generated `prototype/Living_Planet_Rebuilt.html` (CDN mode) and `prototype/Living_Planet_Offline.html` (offline mode, embedding pinned Three.js rev 160) from current source on 2026-12-15, bundling the terrain worker through `globalThis.__LP_WORKER_SOURCE__`. Headless-Chrome smoke checks: over HTTP both booted the v2 blank world with 4 workers and no console errors; from `file://` both rendered via main-thread fallback with 0 healthy workers (no console errors). Neither HTML file is a native installer; direct `file://` launch may have browser-specific storage/worker behavior, so prefer HTTP serving for predictable saves and worker performance.
 
 ## Retained reference material
 
-`references/Original-Planet-Visual.png` is the original user-provided globe image. It remains the visual grounding for the game's mood and world character.
-
-`references/Original-Planning-Document.md` is the earlier design/build plan. Its useful principles include one persistent planet, stable vegetation, staged development, and reliable saves. Its Unreal recommendation and proposed 250/1,000 km sizes were superseded by the user's later Three.js and 100 km decisions. Some of its proposed features are not in v0.1. Read current scope and actual code before interpreting it.
-
-No full chat export or unrelated user context is included. The concise prompt and scope document retain the game-specific decisions needed for continuation.
+`references/Original-Planet-Visual.png` remains the visual mood reference supplied by the user. `references/Original-Planning-Document.md` is historical; its Unreal recommendation and 250/1,000 km sizes were superseded by Three.js and the fixed 100 km radius. It also proposed features not implemented in v0.1 or v0.2 (caves, creature models, etc.).
 
 ## Dependency provenance
 
-The handoff includes the exact `three@0.160.1` npm archive, which was unavailable in the earlier authoring environment but downloaded successfully during this assembly. It was checked against npm's reported SHA-512 integrity, installed using npm's offline mode in a separate test copy, and imported in Node to confirm revision 160 and the required exported classes.
+`vendor/three-0.160.1.tgz` is the official npm archive, checked against npm's reported SHA-512 integrity, installed offline in a scratch copy, and imported in Node to confirm revision 160 and required exports. `project/package.json` pins `"three": "0.160.1"` and `project/node_modules/` is installed in this workspace for local launch and browser QA; `node_modules/` must not be committed or packaged. Retain the license and notices (`THIRD-PARTY-NOTICES.md`, `vendor/THREE-LICENSE.txt`).
 
-This solves dependency distribution for the current baseline. It does not independently establish GPU compatibility, frame rate, or browser behavior. The verification report lists those distinctions. Retain the package license and any applicable notices when redistributing it.
+## What changed for world generation v2
 
-## What changed in this handoff
+Game source changes since v0.1.0:
 
-Added documentation, project instructions, a continuation prompt, JSON schema, three example worlds, integrity/validation utilities, a standalone packaging utility, the offline HTML derivative, verification records, and the pinned dependency archive. The authoritative game's eight files remain unchanged.
+- New pure modules `core.mjs`, `v1.mjs`, `grid.mjs`, `gen2.mjs`; rewritten `world.mjs` facade with dispatch, v2 validation, normalized imported directions, grid decoding cache, and settings.
+- New terrain pipeline modules `terrain-core.mjs`, `terrain-material.mjs`, `terrain.worker.mjs`, `terrain.mjs`; `game.mjs` now uses `TerrainManager`, generator controls, interpolated strokes, dirty-cap edits, terrain-first picking, unclamped FPS, v2 storage key with legacy fallback and backup toast, loading overlay, worker-requested trees; `terrain-material.mjs` adds the per-fragment gen2 shader.
+- Regenerated standalone HTML for v2 (`prototype/Living_Planet_Rebuilt.html`, `prototype/Living_Planet_Offline.html`), smoke-checked in headless Chrome.
+- `index.html` / `style.css` gained the Planet generator controls; `package.json` version became `0.2.0`.
+- `tests/` gained `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs` + `v1-golden.json`; `world.test.mjs` updated for the v2 default world.
+- `examples/generated-world.planet.json` regenerated as a v2 baked world; blank-ocean and painted-island remain v1 fixtures.
+- Documentation, schemas (`planet-v2.schema.json` added), QA tooling (`tools/browser/`, `tools/qa/`), standalone builder, and example/handoff checkers updated.
 
 ## Releasing a later version
 
-Keep the original artifacts as a baseline. Commit game changes in the canonical source, record a new application version when appropriate, and separately identify save/generator compatibility. Regenerate standalone distributions from source and refresh the manifest. A changed manifest should describe a new release snapshot rather than quietly invalidating this handoff's evidence.
-
-For a clean future Git repository, keep useful source, docs, fixtures, and dependency metadata. Decide whether to keep the large vendored archive and original reference copies in the main repo or attach them to a release. Do not add installed `node_modules/`, browser profiles, credentials, or temporary benchmark captures by accident. The supplied package itself is a handoff artifact, not proof of an existing remote repository.
+Keep historical artifacts (original prototype, `originals/`, baseline verification records) intact. Commit game changes in `project/`, record app version and save/generator compatibility separately, regenerate standalone HTML and examples when behavior changes, run the relevant CPU/browser checks, and only then regenerate `MANIFEST.json` for the new handoff edition. Do not commit `node_modules/`, browser profiles, QA screenshots, credentials, or logs.

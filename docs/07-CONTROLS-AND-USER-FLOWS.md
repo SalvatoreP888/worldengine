@@ -1,96 +1,138 @@
 # Controls and user flows
 
-This is the v0.1 behavior visible in `project/index.html` and implemented by the event handlers in `project/src/game.mjs`. It supersedes proposed control mappings in the historical planning document. It describes code behavior; full rendered interaction testing remains a separate acceptance gate.
+This describes the v0.2.0 interface in `project/index.html` and the event handlers in `project/src/game.mjs`. It supersedes proposed control mappings in the historical planning document and the v0.1 controls guide. It describes code behavior; browser QA evidence is recorded in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
 
-## 1. Current modes
+## 1. Modes
 
-**God view** is the internal `orbit` mode. The camera looks inward toward the planet. It is the mode for painting and turning the globe.
+**God view** is the internal `orbit` mode. The camera looks inward toward the planet and is the mode for painting, orbiting, and the planetary controls (Seed, Land, Style, Generate, Blank ocean, Sea level, Sun angle).
 
-**Explore** is the internal `survey` mode. This is a terrain-following free camera. It has no visible bird, animal, landing behavior, rigid-body collisions, or creature animation. Survey altitude is measured above the field's `surface`, which is the greater of terrain height and sea level.
+**Explore** is the internal `survey` mode. It is a height-following free camera, not a bird or animal. Survey altitude is measured above the field's `surface` (terrain height or lake/sea water surface, whichever is higher). The creator panel is hidden in survey; the on-screen movement pad appears on narrow layouts.
 
-## 2. Mouse and keyboard map
+## 2. Control reference
 
-| Action | Actual control |
+### Mouse / pointer
+
+| Action | Control |
 |---|---|
-| Paint selected tool | Left-click or left-drag on the planet in God view; release to commit |
-| Rotate globe | Right-drag, middle-drag, Shift + left-drag, or enable Rotate / pan and left-drag |
-| Toggle rotation tool | Rotate / pan button; choosing a brush disables this toggle |
-| Zoom orbit camera | Mouse wheel, + button, or − button |
-| Explore a chosen surface location | Alt + left-click on a hit point in God view |
-| Explore the current facing region | Explore button; the starting direction is the orbit camera's radial direction |
-| Return to globe | God view button |
-| Look in survey mode | Drag in the viewport; the code accepts left, middle, or right pointer buttons |
-| Move in survey mode | W/A/S/D or arrow keys |
-| Ascend / descend | E / Q |
-| Boost horizontal travel | Hold left or right Shift |
-| Change survey altitude | Mouse wheel, + button, or − button |
-| Save local slot | Save button, Ctrl+S, or Cmd+S |
-| Undo | Undo button, Ctrl+Z, or Cmd+Z |
-| Redo | Redo button, Ctrl+Shift+Z, or Cmd+Shift+Z |
-| Import / export | Corresponding buttons |
+| Paint selected tool | Left-click or left-drag on the planet in God view; release commits one undoable edit |
+| Rotate globe | Right-drag, middle-drag, Shift + left-drag, or enable **Rotate / pan** and left-drag |
+| Toggle rotation tool | **Rotate / pan**; choosing a brush disables this toggle |
+| Zoom orbit | Mouse wheel, **+**, or **−** |
+| Explore a chosen surface point | **Alt + left-click** on the planet in God view |
+| Explore current facing region | **Explore** button (orbit direction) |
+| Return to globe | **God view** button |
+| Look in survey | Drag in the viewport (any pointer button) |
+| Move in survey | **W/A/S/D** or arrow keys; on-screen pad on narrow screens |
+| Ascend / descend | **E / Q** (or the pad's + / −) |
+| Boost travel | Hold **Shift** (5× speed) |
+| Change survey altitude | Wheel, **+**, **−** |
+| Use controls | Top bar: **Tools** (narrow layouts), **God view**, **Explore**, **+**, **−**, **Save**, **Export**, **Import**; panel: brush grid, sliders, **Random**, **Generate**, **Blank ocean**, **Undo**, **Redo** |
 
-There are no implemented `1/2/3` mode shortcuts, Space action, Ctrl+Y redo, bookmark key, pause menu, key-remapping UI, or pointer-lock mode. Those appeared as proposals in earlier planning and must not be represented as current features.
+### Keyboard
 
-Keyboard shortcuts are ignored while an input, textarea, or select element has focus. If a shortcut appears inactive immediately after adjusting a slider or renaming the world, click the viewport first. Survey movement keys are tracked in a set; keyup, a window blur, and mode changes clear appropriate input state.
-
-## 3. First session
-
-1. Launch the source project or standalone prototype with its required dependency available.
-2. On first launch, start from the default blank ocean world. If a valid local slot exists for that page origin, it is restored instead.
-3. Select Land. Default brush radius is 20 km and strength is 85%.
-4. Click or drag across the globe. The brush ring follows the hit point; new geometry is committed after pointer release.
-5. Select Raise for peaks or Forest to paint eligible exposed terrain.
-6. Rotate or zoom to inspect the result.
-7. Alt-click the region you want to visit, or press Explore to enter survey at the current facing direction.
-8. Survey begins 3,200 m above sampled surface. Use Q or the wheel to descend; WASD moves along the sphere.
-9. Return to God view, enter a name, click Save, and Export a portable copy.
-
-The default 85% Land dab does not mean “raise every point in the ring fully above water.” Falloff and blending vary across the footprint. Multiple overlapping dabs may be needed. Biome paint does not create land, and shoreline/water eligibility rules can prevent a biome override from appearing.
-
-## 4. World actions
-
-| Action | What changes |
+| Shortcut | Effect |
 |---|---|
-| Generate | Chooses a new random unsigned 32-bit seed, sets the procedural generation flag, clears authored dabs, and preserves current name and sea level |
-| Blank ocean | Preserves seed and name, sets ocean-canvas generation, clears dabs, and resets sea level to zero |
-| Sea slider | Commits a world replacement at slider change; world history records it |
-| Sun slider | Changes the light directly; does not modify the saved world or enter undo history |
-| Rename | Trims input and updates name directly; does not create a distinct undo step |
-| Import | Replaces in-memory world through the normal history path; does not automatically save it |
+| Ctrl+S / Cmd+S | Save to localStorage (`living-planet-world-v2`) — works even while an input is focused |
+| Ctrl+Z / Cmd+Z | Undo (ignored while an input/textarea/select is focused) |
+| Ctrl+Shift+Z / Cmd+Shift+Z | Redo (same focus rule) |
+| WASD / arrows in survey | Tangent movement |
+| Q / E in survey | Descend / ascend |
+| Shift in survey | 5× speed |
 
-Generate, Blank ocean, and Import are immediately applied and undoable within current in-memory history. There is no confirmation dialog or persistent pre-change snapshot. Export a copy before extensive experimentation.
+There are no implemented `1/2/3` mode shortcuts, Space action, Ctrl+Y redo, Esc pause, pointer lock, bookmark keys, or key-remapping UI. `blur` clears held keys and drops an in-progress pointer gesture; keyup clears individual keys.
 
-## 5. Exploration movement
+## 3. Generator controls (new in v2)
 
-Entering survey resets its height to 3,200 m, pitch to -0.24 radians, and yaw to 0.25 radians. Leaving survey computes new orbit latitude/longitude from the survey direction and places the orbit camera above that region. It does not restore the exact previous orbit distance.
+| Element | Behavior |
+|---|---|
+| `#seed` number input (0…4294967295, step 1) | Seed used when **Generate** (or **Blank ocean**) is clicked. `syncUI` writes `world.seed` into the field on world changes unless the field currently has focus |
+| `#random-seed` **Random** button | Picks a random unsigned 32-bit seed (`crypto.getRandomValues` when available, else `Math.random`), fills `#seed`, and immediately generates using the current Land % and Style |
+| `#land` slider (10–80%, step 1, default 38) + `#land-out` | Target land percentage for generation. Dragging only updates the output label — it does **not** regenerate or mark the world dirty. On Generate/Blank ocean it is rounded/clamped to 10–80 and sent as `landFraction = value/100` |
+| `#style` select (`continents`, `archipelago`, `highlands`) | Generation style. Changing it alone does not regenerate. Passed with Land % when generating |
+| `#generate` **Generate** | Reads the seed field. A valid integer in `[0, 4294967295]` is used; an empty/invalid value causes a fresh random seed to be picked and written into `#seed`. Reads Land % and Style, shows the loading overlay (`Sculpting continents and rivers…`) for one painted frame, bakes the grid synchronously, then replaces the world as one undoable action, preserving the current world **name** and **sea level** |
+| `#blank` **Blank ocean** | Uses the valid seed field value (or the current world seed if invalid/empty), current Land/Style settings, and current name; creates a generator-2 blank ocean canvas (`generated: false`, `grid: null`, empty strokes) via `newWorld(seed, false, …)`. Sea level resets to 0. Undoable; toast `Blank ocean created · Undo to restore` |
 
-Survey height is clamped to 3–60,000 m above sampled surface. Its horizontal speed depends on altitude: `22 + 0.075 × surveyHeight` meters per second before the Shift multiplier of five. Ascending and descending also accelerate with altitude. These are free-camera controls, not biological bird speeds or a flight simulation.
+Generate flow details:
 
-The camera can pass through trees because there are no obstacle colliders. Its surface-height adjustment is sampled each frame; this is not a swept physical collision test. Use the free camera to inspect terrain, and reserve claims about safe animal movement for a later controller.
+1. `generating` guard ignores re-entrant clicks while baking.
+2. `showLoading()` clears `#loading-error` and makes `#loading` visible.
+3. `nextPaint()` waits one `requestAnimationFrame` plus `setTimeout(0)` so the overlay paints before the synchronous bake.
+4. `generateWorld(seed, settings)` bakes at default `gridN = 128`. `next.name = world.name`, `next.sea = world.sea`.
+5. `replaceWorld(next, { record: true })` records undo, compiles, clears/awaits trees, calls `terrain.setWorld(compiled, { dirtyCaps: null })`, syncs UI, marks unsaved.
+6. Overlay hides and toast shows `Generated a new procedural planet · Undo to restore`. On failure, overlay hides and an error toast is shown.
 
-## 6. Editing input details
+UI sync (`syncUI`) runs on every world replacement (load, import, undo/redo, Generate, Blank ocean, name/sea changes where applicable) and updates `#name`, `#sea` (slider clamped −500…+500, output shows true `world.sea + ' m'`), `#seed` (unless focused), `#land` (clamped/rounded 10–80), `#land-out`, `#style`, undo/redo disabled states, and `#world-state`. `#world-state` renders:
 
-Pointer down captures a gesture. Paint dabs accumulate while the pointer moves sufficiently far from the previous dab. Pointer up commits all dabs from that gesture as one undoable world replacement. Pointer cancellation drops the uncommitted gesture. Right-click context menus are prevented in the viewport.
+```text
+Generated terrain · seed 17 · 38% land
+0 edits
+```
 
-The supported brush-radius range is 0.3–55 km in 0.1 km UI increments; strength is 5–100%. The world has a 1,600-dab cap. At the cap, further dabs are omitted and a completed paint action can show a limit toast. Undo removes an action's dabs and frees capacity.
+or `Ocean canvas · seed 13428`; the `· N% land` suffix is shown only for `generated && generator === 2`. It counts saved dabs (`world.strokes.length`), not gestures.
 
-## 7. HUD and responsive controls
+## 4. Painting and editing input
 
-The bottom strip shows mode, altitude, latitude/longitude, visible terrain tile count, nearby-tree count when applicable, save-status text, and a smoothed frame-rate estimate. Frame rate is an informational display, not a recorded benchmark.
+- Pointer down in God view starts either a paint gesture (left button, no Shift, Rotate off) or a camera drag. Alt+left-click in God view picks a surface point and switches to survey there.
+- While dragging, `getHit(e)` raycasts active terrain meshes first and falls back to the analytic 100 km sphere. Each hit appends a dab unless the saved + pending dabs reach `MAX_STROKES = 1600`.
+- **Great-circle interpolation:** if the angular gap between the last dab direction and the new hit exceeds `step = 0.21 × brushRadius / RADIUS`, intermediate dabs are inserted with `slerpDirection`, so fast drags do not leave gaps. The final dab sits exactly at the hit.
+- Pointer up commits `{ ...world, strokes: [...world.strokes, ...gesture.dabs] }` via `replaceWorld(next, { record: true, dirtyCaps })` where `dirtyCaps = dabs.map(s => ({ d: s.d, r: s.r }))`. This is one undo step. If the dab cap is reached, a toast says `Prototype edit limit reached. Export or undo edits.` Cancel (`pointercancel`/`lostpointercapture`) discards uncommitted dabs.
+- Brush radius slider: 0.3–55 km (stored metres 300–55,000), strength 5–100% (stored 0.05–1).
+- Biome tools (`forest`, `grass`, `desert`, `snow`) do not create land. In generator 2 an eligible dab needs local influence `a > 0.05`, terrain above `sea + 28`, not ocean, not lake; later eligible dabs replace earlier ones. Generator 1 files keep the legacy 0.20/0.22 threshold behavior.
+- Land/Ocean tools in generator 2 target heights relative to current sea level (`sea + 360…` / `sea − 420…`). In generator 1 files they keep legacy absolute targets.
+- **Sea level** slider (`#sea`, −500…+500 m): `oninput` updates the label; `onchange` (on release) commits `replaceWorld({ ...world, sea: +value }, { record: true })`. Out-of-range imported sea levels display truthfully in the label while the thumb is clamped.
+- **Sun angle** slider (0–360°, default 45°): rotates directional light azimuth immediately; not part of the saved world or undo history.
+- **Name** field (`maxlength="80"`): `onchange` trims, substitutes `Untitled world` if empty, mutates `world.name` directly, marks unsaved; no undo snapshot.
 
-On narrow layouts the Tools button can collapse the authoring panel, and survey offers an on-screen movement pad corresponding to W/A/S/D and E/Q. Zoom also has +/− buttons. This is responsive scaffolding, not proof of mobile performance or comprehensive touch-camera support. There is no pinch-to-zoom implementation in the current code.
+## 5. Save, reload, migration, import, export
 
-During survey the authoring panel is hidden. Returning to God view reveals it according to its existing collapsed state. Status toasts are transient. No tutorial flow is automatically completed or tracked.
+- **Save** (button or Ctrl/Cmd+S): writes the canonical v2 world JSON to `localStorage['living-planet-world-v2']`; success sets status `Saved locally` and toast `World saved on this device`. A storage failure (quota/privacy) shows `Local save failed. Export a world file instead.` and leaves the world in memory/exportable.
+- **Reload:** startup reads `living-planet-world-v2`; if absent reads `living-planet-world-v1` and migrates it via `validateWorld` (v2 record with `generator: 1`). A successful restore shows toast `Local save restored`. A corrupt save is copied to `<key>-backup` and the app boots a fresh v2 blank world with toast `The saved world could not be read. A backup copy was kept.` (or without the backup clause if the copy failed). The loading overlay hides once tiles are visible (or after 8 s), then shows that boot toast.
+- **Import** (button → hidden `#file` input): accepts files up to 2,500,000 bytes; validates, canonicalizes, and replaces the world as one undoable action; toast `World imported successfully`. Errors are shown in a toast (e.g. `Unsupported or damaged planet file.`, `Invalid terrain stroke.`, `World file is too large`, JSON parse message) while the current world stays intact. Legacy v1 files import as generator 1.
+- **Export**: downloads pretty-printed canonical v2 JSON as `<sanitized-name>.planet.json`; toast `World file exported`.
+- Import is not autosaved; the world shows `Unsaved changes` until Save. Export does not clear that status.
+- **Undo / Redo** buttons and shortcuts restore full world snapshots (up to 35), including generator, settings, grid, and strokes, and mark the world `Unsaved changes`.
 
-## 8. Useful repeatable acceptance flows
+## 6. Exploration
 
-Use the example JSON fixtures supplied with the handoff for future browser tests:
+Entering survey (Alt-click a hit point in God view, or the **Explore** button at the current orbit direction) resets altitude to 3,200 m above sampled surface, pitch to −0.24 rad, yaw to 0.25 rad. Movement is tangent on the sphere with speed `(22 + 0.075 × surveyHeight) × boost` m/s, where boost is 5 while Shift is held. Q/E change altitude by `max(12, 0.8 × surveyHeight) × dt`; altitude clamps to 3–60,000 m. Wheel/± zoom multiplies survey height by `exp(clamp(delta,−220,220) × 0.0015)` or 0.7/1.43.
 
-1. **Create and return:** import the blank fixture, paint Land/Forest, save, reload, and compare canonical world data.
-2. **Portable world:** import the painted-island fixture, export, parse the download, and compare normalized world state.
-3. **Undo boundaries:** make a multi-dab drag, verify dab count increased, undo once, and verify the whole drag was removed.
-4. **Mode continuity:** enter survey at an Alt-clicked target, travel, return to God view, and verify the facing region follows the final survey position.
-5. **Input focus:** focus the name field and confirm movement/save hotkeys do not leak into normal typing; return focus to the viewport and confirm shortcuts work.
-6. **Sea-range mismatch:** import a valid world with sea level outside the slider's ±500 m range, inspect the displayed value, and characterize the first slider edit.
+Each frame the camera's origin is `normal × (RADIUS + field.surface + surveyHeight)`. It follows lakes/sea like terrain; it does not collide with trees or meshes. Returning to God view copies the survey direction into orbit longitude/latitude and sets orbit altitude to at least 8,000 m (or survey height + surface + 5,000 m). There is no animated transition.
 
-These are proposed test steps. This document does not claim that the browser workflows were executed during handoff preparation.
+At the exact poles, `basis()` substitutes fixed X east, so heading continuity across poles remains unproven (LP-10).
+
+## 7. HUD and responsive layout
+
+Bottom status strip: **Mode** (`God` / `Survey`), **Altitude** (AGL above sampled surface), **Location** (lat/lon), **Terrain** (`N tiles`, plus `· M trees` when vegetation is visible), **Save** status, **Frame rate**. FPS is computed from the real unclamped frame interval (the smoothed interval uses `min(rawDt, 2)` seconds), so long stalls are no longer hidden at 20 fps; it remains an informational HUD readout, not a benchmark. Worker/queue diagnostics are exposed through `planetDebug.stats()` (workers, pending, fallback) rather than the compact HUD.
+
+On widths ≤ 760 px the **Tools** button appears and toggles `.collapsed` on the panel; survey shows the on-screen movement pad; the legend and tip hide. The automated playthrough checks that the Tools toggle is visible and collapses the panel at 390×780. There is no pinch-to-zoom implementation or comprehensive touch camera support; mobile performance is unverified.
+
+The loading overlay (`#loading`) contains `#loading-msg` and `#loading-error`. At boot the dynamic import catch writes startup/import errors there.
+
+## 8. World actions summary
+
+| Action | World change | Undoable? |
+|---|---|---|
+| Paint gesture | Appends dabs (interpolated), dirty caps for affected tiles | Yes, one step per gesture |
+| Generate | New v2 generated world with baked grid; keeps name and sea; settings from controls | Yes |
+| Random | New random seed filled into `#seed`, then same as Generate | Yes |
+| Blank ocean | New generator-2 blank canvas, no grid, no strokes; keeps name/seed (field or current) and settings; sea resets to 0 | Yes |
+| Sea slider release | Updates `world.sea` | Yes |
+| Name change | Updates `world.name` | No |
+| Sun slider | Light only | No |
+| Import | Canonicalized imported world | Yes |
+| Undo / Redo | Restores snapshot | — |
+
+There is no confirmation dialog before replacing a world; in-memory undo is the recovery path until reload. Export backups before extensive experiments.
+
+## 9. Repeatable acceptance flows
+
+1. **Seeded generation & styles:** enter seed 17, Land 38, Continents, Generate; verify `#world-state` reads `Generated terrain · seed 17 · 38% land`, grid is n=128 u16q, sampled land share ≈ 38%, biomes include lake/forest/grass/ocean, mountains exceed 1,200 m. Repeat with seed 42 / 60% / Archipelago and seed 2026 / 30% / Highlands.
+2. **Random seed:** click Random; `#seed` matches `world.seed`, style/land carry over, world generates.
+3. **Interpolation & undo:** slow drag should add many dabs; a single-step fast drag should add ≥ 3 dabs; Ctrl+Z / Ctrl+Shift+Z and Undo/Redo buttons restore dab counts.
+4. **No blank frames:** run a RAF monitor over `planetDebug.stats().tiles` across zoom, paint, undo/redo, sea level, generation; zero frames with 0 tiles.
+5. **Legacy fidelity:** import `examples/painted-island.planet.json` (or put it at `living-planet-world-v1` and reload); world becomes v2 generator 1 with `grid: null`, 5 strokes, six-key field samples, terrain visible.
+6. **Save & reload:** name the world, Save (`living-planet-world-v2` contains it), reload; seed, grid elevation string, strokes, name, settings restore.
+7. **Import/export:** import a v2 generated file; reject `{"version":99}` with toast and unchanged world; import legacy file; Undo returns prior world; export downloads a file that `validateWorld` accepts.
+8. **Corrupt save recovery:** replace localStorage v2 value with invalid JSON, reload; backup key contains the raw text, fresh blank world boots, toast visible.
+9. **Explore forest:** find a forest sample, center on it, Alt-click to enter survey, hold W to move, descend with Q, wait for tree patches; `planetDebug.stats().trees > 0`.
+10. **Mobile layout:** 390×780 viewport shows Tools toggle; clicking it collapses the panel.

@@ -1,14 +1,23 @@
-# 02 — Setup, launch, packaging, and troubleshooting
+# 02 — Setup, launch, QA, and troubleshooting
 
 ## What the project requires
 
-The canonical project uses JavaScript ES modules, one pinned dependency (`three` version `0.160.1`), and a Node HTTP server. There is no compile/transpile stage. `project/package.json` advertises Node.js 18 or newer. See the recorded environment in `verification/` for what was actually used during assembly; compatibility with every advertised Node version has not been tested.
+The canonical project uses vanilla JavaScript ES modules, one pinned runtime dependency (`three` version `0.160.1`), and a tiny Node HTTP server. There is no compile/transpile stage. `project/package.json` is version `0.2.0` and advertises Node.js 18 or newer; the Node version actually used for the December 2026 checks was Node **24.18.0** (see `verification/VERIFICATION-REPORT.md`). Compatibility with every advertised Node version has not been tested.
 
-A renderer launch needs a desktop browser that supports the module syntax and WebGL used by this Three.js release, and working graphics support. Tests in `world.test.mjs` do not need Three.js or a GPU. Python is not needed to run the game or the Node handoff utilities.
+A renderer launch needs a desktop browser that supports ES modules, module Web Workers, and the WebGL used by this Three.js release. The browser QA harness also needs a Chrome-family browser and Node 24 built-ins (`WebSocket`, `fetch`, `child_process`) — no npm packages are needed for QA.
+
+On the current Windows development machine, **Node is not on `PATH`**. Use the explicit executable:
+
+```powershell
+& 'C:\Users\sal\.unsloth\node\node.exe' --version      # v24.18.0
+& 'C:\Users\sal\.unsloth\node\node.exe' --test tests/*.test.mjs   # from project/
+```
+
+The examples below show `node`; substitute the full executable path above when needed.
 
 ## Recommended start: offline package installation
 
-The complete official Three.js 0.160.1 npm archive is included in `vendor/`. From the extracted handoff root:
+The complete official Three.js 0.160.1 npm archive is included in `vendor/`. From the repository root:
 
 ```sh
 cd project
@@ -18,9 +27,9 @@ npm start
 
 Open `http://localhost:5173` on that computer. Keep the terminal running while using the game. Stop the server with Ctrl+C.
 
-The install command deliberately uses the supplied archive, suppresses lifecycle scripts and network audit/funding calls, and leaves the preserved `package.json` and lock-file state unchanged. It creates `node_modules/` on the destination computer. The tarball has been checked against the integrity value reported by npm; metadata and license are in `vendor/`.
+The install command deliberately uses the supplied archive, suppresses lifecycle scripts and network audit/funding calls, and leaves `package.json` unchanged. It creates `node_modules/` on the destination computer (already installed in this workspace). The tarball has been checked against the integrity value reported by npm; metadata and license are in `vendor/`.
 
-The server listens on `127.0.0.1`. This is a local development server, not a published website or an Electron executable. It can be opened by the user on the machine running it. A remote agent must use its own environment's supported preview/tunnel mechanism if one is available; do not claim its localhost is accessible on someone else's PC.
+The server listens on `127.0.0.1`. This is a local development server, not a published website or an Electron executable. A remote agent must use its own environment's supported preview/tunnel mechanism if one is available; do not claim its localhost is accessible on someone else's PC.
 
 ## Normal online installation
 
@@ -31,11 +40,11 @@ npm install
 npm start
 ```
 
-This resolves the exact dependency version declared in `package.json`. A normal installation may create a new `package-lock.json`. Keep and review a lock file when establishing the next development release. The original archive did not contain a lock file, so none has been fabricated as part of the preserved baseline.
+This resolves the exact dependency version declared in `package.json`. A normal installation may create a new `package-lock.json`.
 
 ## Windows and macOS/Linux commands
 
-The basic commands above work in a terminal with Node/npm on PATH. For a different port:
+For a different port:
 
 **PowerShell:**
 
@@ -52,76 +61,128 @@ PORT=5180 npm start
 
 Changing the browser origin (including the port or using `127.0.0.1` instead of `localhost`) changes which localStorage save is visible. Export a world before changing launch origins and import it afterward.
 
-## Combined HTML options
+## Tests and verification commands
+
+From `project/` (all tests are CPU-only; they do not need Three.js or a GPU):
+
+```sh
+node --test tests/*.test.mjs
+```
+
+This is the same command as `npm test`. At the time of writing there are 5 test files (`world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `v1-golden.test.mjs`) and 44 passing tests; see [10-TESTING-AND-ACCEPTANCE.md](10-TESTING-AND-ACCEPTANCE.md) for the inventory. The terrain engineer's follow-up may add tests.
+
+From the repository root:
+
+```sh
+node tools/check-examples.mjs
+node tools/verify-handoff.mjs
+node tools/refresh-manifest.mjs       # only when deliberately preparing a new handoff release
+```
+
+- `tools/check-examples.mjs` validates the three example worlds through the actual importer, JSON round-trip, and sampled CPU reconstruction. The generated example is checked for a baked grid. It is not a browser or JSON Schema validator.
+- `tools/verify-handoff.mjs` compares every file listed in `MANIFEST.json` against its recorded size and SHA-256. `MANIFEST.json` was refreshed for handoff edition 2 (game 0.2.0, 2026-12-15) after the v2 source, docs, examples and standalone builds were finalised. `tools/refresh-manifest.mjs` stamps that edition and should only be re-run when deliberately preparing a new release snapshot.
+- Syntax checks for the modules:
+
+```sh
+node --check project/src/core.mjs
+node --check project/src/v1.mjs
+node --check project/src/grid.mjs
+node --check project/src/gen2.mjs
+node --check project/src/world.mjs
+node --check project/src/terrain-core.mjs
+node --check project/src/terrain.worker.mjs
+node --check project/src/terrain.mjs
+node --check project/src/game.mjs
+node --check project/server.mjs
+```
+
+## Browser QA harness
+
+`tools/browser/` contains a zero-dependency Chrome DevTools Protocol harness. See [tools/browser/README.md](../tools/browser/README.md) for the API. Requirements:
+
+- Node 24 (for built-in `WebSocket` / `fetch`).
+- Chrome at `C:\Program Files\Google\Chrome\Application\chrome.exe` by default (override with `LP_CHROME` or `{ chromePath }`).
+- `project/node_modules/` installed (pinned Three.js).
+
+Commands from the repository root (prefix with the explicit Node path on this machine):
+
+```powershell
+# Startup smoke test: starts project/server.mjs on a free loopback port, boots headless Chrome,
+# checks terrain tiles, WebGL canvas, screenshot brightness, console errors, then cleans up.
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs
+
+# Inspect/report the v2 generator control ids (report-only).
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs --new-ui
+
+# Full v2 playthrough: generate, paint, undo/redo, sea level, explore forest, styles, random seed,
+# save/reload, legacy v1 boot/import, import/export, corrupt-save backup, mobile layout, console errors.
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/worldgen-playthrough.mjs
+
+```
+
+`smoke.mjs` options include `--url http://localhost:5173/` (use a running server instead of spawning one), `--out <dir>`, `--timeout <ms>`, and `--new-ui`. Screenshots and reports default to `C:\Users\sal\AppData\Local\Temp\opencode\lp-qa\` (`QA_TMP_DIR`); the playthrough writes `playthrough\report.json` plus `00-blank.png` … `12-mobile.png` there.
+
+Both scripts use headless Chrome with **software WebGL** (`--enable-unsafe-swiftshader --use-angle=swiftshader`). They prove real browser module loading, DOM input, WebGL rendering, storage, file download/upload, and absence of blank terrain frames in that configuration. Frame rates and timings from SwiftShader are **not** a hardware GPU benchmark. Each run uses a fresh temporary browser profile, so it never touches the user's real browser storage.
+
+## Combined / standalone HTML options
 
 ### Original prototype
 
-`prototype/Living_Planet_v0.1.html` is preserved exactly. It includes world/game logic and styles in one file, but imports Three.js first from jsDelivr and then from unpkg if needed. It is therefore not an offline artifact. A CDN failure, browser policy, or disabled WebGL can block startup.
+`prototype/Living_Planet_v0.1.html` is preserved exactly. It includes the old world/game logic and styles in one file, imports Three.js from jsDelivr and falls back to unpkg, and is not an offline artifact. Treat it as the historical v0.1 baseline.
 
-### Offline repackaging
+### Offline and CDN single-file builds
 
-`prototype/Living_Planet_Offline.html` embeds the exact renderer module as data and imports it through a Blob URL. It contains the same world and game source, with packaging-specific loader/failure text. This avoids a CDN request for the renderer. Browser security policy and WebGL availability can still affect launch. The verification report distinguishes source/build checks from browser execution.
+`prototype/Living_Planet_Offline.html` is the regenerated **v2** offline build: it embeds the pinned renderer module and the bundled app/worker code, importing Three.js through a Blob URL. `prototype/Living_Planet_Rebuilt.html` is the v2 CDN mode build (loads Three.js from jsDelivr with unpkg fallback). Both were regenerated from current source on 2026-12-15 and smoke-checked in headless Chrome (see §Rebuild standalone HTML below for the HTTP vs `file://` worker results). Browser security policy and WebGL availability can still affect launch.
 
-Neither HTML file is a native installer. Direct `file://` launch may have browser-specific storage behavior. For predictable local saves, prefer the HTTP-served canonical project and export backups. The offline HTML is useful as a portable preview and fallback artifact; edit source in `project/`.
+### Rebuild standalone HTML from current source
 
-## Rebuild standalone HTML after edits
-
-From the handoff root:
+From the repository root:
 
 ```sh
 node tools/build-standalone.mjs --mode=cdn
 node tools/build-standalone.mjs --mode=offline
 ```
 
-The offline mode expects the pinned module at `project/node_modules/three/build/three.module.js`, which the offline npm install provides. It also accepts `--three=/absolute/path/to/three.module.js`. The default outputs are `prototype/Living_Planet_Rebuilt.html` and `prototype/Living_Planet_Offline.html`; the original prototype cannot be overwritten by this utility. Use `--out=/absolute/path/to/new-file.html` for another destination.
+The builder now understands the full v2 multi-module source graph:
 
-This utility is intentionally limited to the current world/game module arrangement. It rejects unknown module shapes. If the project gains workers, additional imports, loaders, or assets, adopt a real bundler deliberately rather than extending string concatenation indefinitely. Bundle the required worker and asset URLs correctly and retain reproducible dependency versions.
+- It resolves relative imports between `project/src/*.mjs` modules into a small module registry (starting from `game.mjs`), maps the bare `three` import to a loader-provided namespace, and rewrites `export` declarations/lists.
+- It bundles the terrain worker separately from `terrain.worker.mjs` and its imports, embedding it as `globalThis.__LP_WORKER_SOURCE__`; `TerrainManager`'s default worker factory reads that string and starts a Blob URL module worker when the page has no module URLs to resolve. It fails loudly on unknown import/export syntax or bare imports other than `three`.
+- It inlines `project/index.html` and `project/src/style.css`, replacing only the stylesheet link and entry script block.
 
-## Available verification commands
-
-From `project/`:
-
-```sh
-npm test
-node --check src/world.mjs
-node --check src/game.mjs
-node --check server.mjs
-```
-
-From the handoff root:
-
-```sh
-node tools/check-examples.mjs
-node tools/verify-handoff.mjs
-```
-
-The example checker invokes the actual importer and compares CPU reconstruction after JSON round-trip. It is not a browser or JSON Schema validator. The structural schema is supplemental; direction-vector length requires runtime validation. The integrity checker compares every listed baseline file against `MANIFEST.json`; it intentionally does not fail on new unlisted development files such as `node_modules/`.
+The offline mode expects the pinned module at `project/node_modules/three/build/three.module.js` (or `--three=/absolute/path/to/three.module.js`) and verifies revision 160. Default outputs are `prototype/Living_Planet_Rebuilt.html` (CDN) and `prototype/Living_Planet_Offline.html` (offline); the original `prototype/Living_Planet_v0.1.html` can never be overwritten. Current v2 builds exist (Rebuilt ≈256 KB, Offline ≈1.67 MB with embedded Three.js, both dated 2026-12-15). Headless-Chrome smoke checks showed both boot the v2 blank world and render terrain: served over HTTP they used 4 healthy workers (`fallback: false`, `resolved: true`) with no console errors; opened directly via `file://` they still rendered with no console errors but the Blob-URL module worker did not become healthy (`workers: 0`, `fallback: true`), so terrain was built by the bounded main-thread fallback. Serve standalone builds over HTTP when worker performance matters; `file://` localStorage behavior is browser-specific. Use `--out=/absolute/path/to/new-file.html` for a separate destination. A generated output is a snapshot: regenerate after source edits and verify it in a browser before calling it a working distribution. Neither HTML file is a native installer; direct `file://` launch may have browser-specific localStorage behavior, so prefer the HTTP-served project for predictable saves.
 
 ## First manual session
 
-Launch at a consistent local origin. If a valid local save exists, it is restored; otherwise the game begins with an ocean canvas. Paint Land or choose Generate. Rotate, zoom, paint a biome, and make a small Raise edit. Use Alt-click or Explore to enter survey mode. Scroll down and use WASD, Q/E, and drag-to-look. Return to God view, undo an edit, save, export, refresh, and import the export into a clean test origin or profile.
+1. Launch the source project at a consistent local origin.
+2. If a valid save exists it is restored: `living-planet-world-v2` first, otherwise a legacy `living-planet-world-v1` save is migrated to canonical v2 with generator 1. A corrupt save is copied to `…-backup` and a toast explains the fallback to a fresh blank world. If nothing exists, the game starts with a generator-2 blank ocean canvas (`version: 2`, `generator: 2`, `generated: false`).
+3. Set a **Seed**, **Land %**, and **Style** (Continents / Archipelago / Highlands), then click **Generate**. A loading overlay appears for one painted frame while the grid bakes, then the new world replaces the canvas (undoable). **Random** picks a fresh seed and generates; **Blank ocean** creates a blank canvas using the seed field and current land/style settings.
+4. Paint with the eight brushes. Slow and fast drags are interpolated along the sphere so gaps do not appear. Release to commit one undo step. **Undo/Redo** buttons and Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z work within the in-memory history (35 snapshots).
+5. Rotate, zoom, change sea level or sun angle. Alt-click or **Explore** enters survey mode. Scroll/Q to descend, WASD/arrows to move, E/Q for altitude, Shift for boost. Inland lakes and rivers are visible as water; trees grow only on forest land above the water.
+6. Return to God view, name the world, click **Save** (writes `living-planet-world-v2`, including the baked grid), and **Export** a portable `.planet.json` copy. Import accepts files up to 2,500,000 bytes and validates them with `validateWorld`.
 
-Observe actual render behavior and console errors. Do not substitute the CPU tests or HUD FPS number for visual and performance evidence. The controls reference and testing document provide the complete matrix.
+Observe actual render behavior and console errors. Do not substitute CPU tests or the HUD FPS number for visual and performance evidence.
 
 ## Troubleshooting
 
 | Symptom | Check and next action |
 |---|---|
-| `node` or `npm` not found | Install a supported Node runtime on the destination machine and reopen its terminal. The dependency archive does not contain Node. |
-| Missing `three.module.js` | Run the documented offline install from `project/`. Verify the file exists under `node_modules/three/build/`. |
+| `node` or `npm` not found | On this machine Node is not on PATH; use `C:\Users\sal\.unsloth\node\node.exe`. Otherwise install a supported Node runtime. |
+| Missing `three.module.js` | Run the documented offline install from `project/`. Verify `node_modules/three/build/three.module.js` exists. |
 | Dependency download error | Use the included tarball command rather than a CDN or registry download. |
-| Source HTML opened directly fails imports | Start the local server and use HTTP; the canonical source is not a combined single-file build. |
+| Source HTML opened directly fails imports/workers | Start the local server and use HTTP, or use the standalone builder output. |
 | Port already in use | Stop the previous server or choose another port. Export/import saves when changing origins. |
-| No apparent saved world | Confirm browser profile, hostname, protocol, and port. Local storage is origin-scoped and only one slot exists. |
-| Browser reports unsupported/damaged save | Check schema version, exact radius, required fields, dab limits, finite numbers, and direction-vector lengths; use the runtime validator. |
-| Biome painting does nothing | It applies only to exposed land above the shoreline threshold, and low-strength override thresholds are documented in known issues. |
-| Land briefly disappears after an edit | Inspect the documented cache reset/reselection behavior; reproduce before fixing. |
-| Survey moves through a tree | Obstacle collision and embodied movement are not implemented yet. |
-| FPS number looks stable despite pauses | The current HUD clamps frame delta; record independent frame times. |
+| No apparent saved world | Confirm browser profile, hostname, protocol, and port. localStorage is origin-scoped and only one slot exists (`living-planet-world-v2`). |
+| “The saved world could not be read. A backup copy was kept.” | The raw stored text was copied to `living-planet-world-v2-backup` (or `living-planet-world-v1-backup`); the game booted a fresh blank world. Export the new world or inspect the backup in DevTools; a later Save overwrites the main key, not the backup. |
+| Import says “World file is too large” | Browser import limit is 2,500,000 bytes (raised from 1.5 MB in v0.1). Default n=128 generated files are roughly 0.4–0.6 MB; gridN up to 192 approaches the limit. |
+| Import says “Unsupported or damaged planet file.” or “Invalid terrain stroke.” | Check version/generator/settings/grid/base64 lengths, radius 100000, seed range, dab limits and direction length 0.9–1.1. Use the runtime validator. |
+| Legacy v1 world opens with old geography | v1 files are canonicalized to `version: 2, generator: 1` and evaluated by the preserved legacy recipe. Use Generate (generator 2) for lakes/rivers, new biomes, and the new palette. |
+| Biome painting does nothing | In generator 2, biome dabs need local strength `a > 0.05` and exposed land above `sea + 28` that is not ocean or lake; the 24–28 m shore band cannot be overridden. Generator 1 keeps its old 0.20/0.22 thresholds. |
+| Land briefly disappears during edits | v2 keeps the active revision visible until the pending revision swaps. If you still see a flash, record it with `planetDebug.stats()` (workers/pending/fallback) and browser console output. |
+| Terrain never refines / worker errors | Check `planetDebug.stats().workers` and `.fallback`. If module workers are blocked, TerrainManager falls back to bounded main-thread builds (2 tiles / ~6 ms per update). |
+| HUD frame rate looks low | Browser QA runs software WebGL (SwiftShader); low FPS there is expected. The HUD now uses the real unclamped frame interval (capped at 2 s per frame) and is still only an indicator. |
+| Survey moves through a tree | Obstacle collision and embodied movement are not implemented; the survey camera is a height-following free camera. |
 | Graphics context lost | Save/export if available, refresh, and capture the failure conditions. Automatic full recovery is not implemented. |
 
 ## Operational boundaries
 
-There are no accounts, database, API keys, cloud backend, hosted game endpoint, or paid services required by the current project. Its persistent world is local JSON data. No project Git remote is configured in the supplied source. A future agent can initialize a repository or follow a user-provided repository workflow, but should not invent an existing deployment or release history.
-
-Keep local development files and backups separate from public releases. If desktop packaging is introduced, explicitly define save directories, migration from browser exports, installer/build targets, update behavior, and platform tests. Those are future implementation tasks.
+There are no accounts, database, API keys, cloud backend, hosted game endpoint, or paid services required by the current project. Its persistent world is local JSON data. Keep local development files and backups separate from public releases; do not add installed `node_modules/`, browser profiles, or QA screenshots to release packages. If desktop packaging is introduced, explicitly define save directories, migration from browser exports, installer/build targets, update behavior, and platform tests.
