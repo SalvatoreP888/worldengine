@@ -142,8 +142,13 @@ await withServer(async (baseUrl) => {
       await page.waitFor(() => window.planetDebug.stats().trees > 5000, 25000, { label: 'trees' }).catch(() => {});
       await page.wait(2200);
       await shot('06-forest-survey.png');
-      await page.wheel(220);
-      await page.wheel(220);
+      // Wheel descent is frame-independent: drop close to the canopy for an asset close-up.
+      for (let i = 0; i < 6; i++) { await page.wheel(-220); await page.wait(180); }
+      await page.wait(1200);
+      await waitSettled(page, 'forest close settled');
+      await page.wait(1800);
+      await shot('06b-forest-close.png');
+      for (let i = 0; i < 4; i++) { await page.wheel(220); await page.wait(180); }
       await page.wait(800);
       await waitSettled(page, 'forest higher settled');
       await page.wait(1600);

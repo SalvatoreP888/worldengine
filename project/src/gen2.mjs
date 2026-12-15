@@ -267,18 +267,65 @@ export function terrainColorV2(f, world, d) {
   return [clamp(c[0] * detail, 0, 1), clamp(c[1] * detail, 0, 1), clamp(c[2] * detail, 0, 1)];
 }
 
-export function treeAtV2(compiled, face, x, y, grid = 16384) {
+function classifyTreeKind(f, edgeHash) {
+  const warmth = (f.temperature - 0.36) + (f.moisture - 0.04) * 0.35 + (edgeHash - 0.5) * 0.16;
+  if (warmth <= 0) return 'fir';
+  // Warm, comparatively dry forest patches favour umbrella pines; wetter ones broadleaf hardwoods.
+  if (f.moisture < 0.07 && f.temperature > 0.5) return 'pine';
+  return 'broadleaf';
+}
+
+// One permanent tree-lattice cell produces a tree, or (when no tree grows there) a
+// deterministic ground prop: a rock boulder or a low bush depending on biome.
+// A single field sample drives the whole cell so scattering props costs no extra
+// terrain evaluations in the worker.
+export function cellScatterV2(compiled, face, x, y, grid = 16384) {
   const seed = compiled.seed;
   const a = hash(x, y, face, seed + 101), b = hash(x, y, face, seed + 102);
   const d = faceDirection(face, -1 + 2 * (x + .1 + .8 * a) / grid, -1 + 2 * (y + .1 + .8 * b) / grid);
   const f = fieldV2(compiled, d);
-  if (f.biome !== 'forest' || f.h < compiled.sea + 35 || f.water > f.h + 0.01) return null;
-  if (hash(x, y, face, seed + 103) > 0.85 * treeDensity(seed, d)) return null;
-  const broadleafScore = (f.temperature - 0.36) + (f.moisture - 0.04) * 0.35 + (hash(x, y, face, seed + 106) - 0.5) * 0.16;
-  return {
-    id: `${face}:${x}:${y}`, d, h: f.h,
-    size: 3.5 + hash(x, y, face, seed + 104) * 7,
-    shade: hash(x, y, face, seed + 105),
-    kind: broadleafScore > 0 ? 'broadleaf' : 'conifer'
-  };
+  let tree = null;
+  if (f.biome === 'forest' && f.h >= compiled.sea + 35 && f.water <= f.h + 0.01 &&
+      hash(x, y, face, seed + 103) <= 0.85 * treeDensity(seed, d)) {
+    tree = {
+      id: `${face}:${x}:${y}`, d, h: f.h,
+      size: 3.5 + hash(x, y, face, seed + 104) * 7,
+      shade: hash(x, y, face, seed + 105),
+      kind: classifyTreeKind(f, hash(x, y, face, seed + 106))
+    };
+  }
+  let rock = null, bush = null;
+  if (!tree) {
+    const land = f.h > compiled.sea + 4 && f.biome !== 'ocean' && f.biome !== 'lake' && f.water <= f.h;
+    if (land) {
+      let rockChance = 0.028;
+      if (f.biome === 'shore' || f.biome === 'snow' || f.biome === 'tundra' || f.biome === 'desert') rockChance = 0.075;
+      else if (f.biome === 'grass' || f.biome === 'savanna') rockChance = 0.045;
+      else if (f.biome === 'forest') rockChance = 0.018;
+      if (hash(x, y, face, seed + 201) < rockChance) {
+        rock = {
+          d, h: f.h,
+          size: 0.8 + hash(x, y, face, seed + 202) * 2.6,
+          shade: hash(x, y, face, seed + 203)
+        };
+      } else {
+        let bushChance = 0;
+        if (f.biome === 'forest') bushChance = 0.14;
+        else if (f.biome === 'grass' || f.biome === 'savanna') bushChance = 0.09;
+        else if (f.biome === 'tundra') bushChance = 0.04;
+        if (bushChance > 0 && hash(x, y, face, seed + 204) < bushChance * (0.5 + 0.7 * treeDensity(seed, d))) {
+          bush = {
+            d, h: f.h,
+            size: 0.9 + hash(x, y, face, seed + 205) * 1.5,
+            shade: hash(x, y, face, seed + 206)
+          };
+        }
+      }
+    }
+  }
+  return { tree, rock, bush };
+}
+
+export function treeAtV2(compiled, face, x, y, grid = 16384) {
+  return cellScatterV2(compiled, face, x, y, grid).tree;
 }

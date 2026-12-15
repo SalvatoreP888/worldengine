@@ -235,36 +235,87 @@ function clearTrees() {
   treeRevision++;
 }
 
-function buildTreeGroup(t, trees) {
+function buildTreeGroup(t, trees, rocks = [], bushes = []) {
   const group = new THREE.Group();
-  const buckets = { conifer: [], broadleaf: [] };
-  for (const tree of trees) (tree.kind === 'broadleaf' ? buckets.broadleaf : buckets.conifer).push(tree);
   const color = new THREE.Color();
-  for (const kind of ['conifer', 'broadleaf']) {
+  const finishMesh = (mesh) => {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  };
+
+  // Trees: three climate-driven species, one instanced draw call per species present.
+  const treeKinds = ['fir', 'pine', 'broadleaf'];
+  const buckets = { fir: [], pine: [], broadleaf: [] };
+  for (const tree of trees) buckets[treeKinds.includes(tree.kind) ? tree.kind : 'fir'].push(tree);
+  for (const kind of treeKinds) {
     const list = buckets[kind];
     if (!list.length) continue;
     const mesh = new THREE.InstancedMesh(treeAssets[kind], treeAssets.material, list.length);
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       const d = V(p.d);
+      const baseScale = kind === 'fir' ? 0.84 + p.shade * 0.24 : 0.88 + p.shade * 0.24;
+      const scale = p.size * baseScale;
       dummy.quaternion.setFromUnitVectors(yAxis, d);
-      const scale = p.size * (0.90 + p.shade * 0.24);
+      dummy.rotateY(kind === 'fir' ? (p.shade - 0.5) * 0.7 : p.shade * Math.PI * 2);
       // Trunk-base origin, sunk slightly into the ground to avoid floating on slopes.
-      dummy.position.copy(d).multiplyScalar(RADIUS + p.h - scale * 0.03).sub(t.center);
-      dummy.scale.set(scale * (0.94 + p.shade * 0.08), scale, scale * (0.94 + (1 - p.shade) * 0.08));
+      dummy.position.copy(d).multiplyScalar(RADIUS + p.h - scale * 0.055).sub(t.center);
+      const widthJitter = kind === 'fir' ? 0.94 + p.shade * 0.10 : 0.95 + p.shade * 0.10;
+      dummy.scale.set(scale * widthJitter, scale, scale * (kind === 'fir' ? 1.02 - p.shade * 0.08 : 1.03 - p.shade * 0.08));
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-      const lum = 0.78 + p.shade * 0.42;
-      const warm = (p.shade * 2 - 1) * 0.08;
-      if (kind === 'broadleaf') color.setRGB(lum * (1 + warm), lum, lum * (1 - warm * 1.15));
-      else color.setRGB(lum * (1 - warm * 0.45), lum, lum * (1 + warm * 0.65));
+      const lum = 0.80 + p.shade * 0.40;
+      const warm = (p.shade * 2 - 1) * 0.07;
+      if (kind === 'fir') color.setRGB(lum * (1 - warm * 0.40), lum, lum * (1 + warm * 0.50));
+      else if (kind === 'pine') color.setRGB(lum * (1 + warm * 0.75), lum, lum * (1 - warm * 0.70));
+      else color.setRGB(lum * (1 + warm * 0.45), lum, lum * (1 - warm * 0.75));
       mesh.setColorAt(i, color);
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
+    finishMesh(mesh);
   }
+
+  // Ground props: faceted boulders and low shrubs scattered by the worker patch.
+  if (rocks.length) {
+    const mesh = new THREE.InstancedMesh(treeAssets.rock, treeAssets.material, rocks.length);
+    for (let i = 0; i < rocks.length; i++) {
+      const p = rocks[i];
+      const d = V(p.d);
+      const scale = p.size;
+      dummy.quaternion.setFromUnitVectors(yAxis, d);
+      dummy.rotateY(p.shade * Math.PI * 2);
+      dummy.position.copy(d).multiplyScalar(RADIUS + p.h - scale * 0.12).sub(t.center);
+      dummy.scale.set(scale * (0.82 + p.shade * 0.36), scale * (0.66 + p.shade * 0.42), scale * (0.86 - p.shade * 0.28));
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      const lum = 0.82 + p.shade * 0.32;
+      const warm = (p.shade * 2 - 1) * 0.05;
+      color.setRGB(lum * (1 + warm), lum, lum * (1 - warm * 0.8));
+      mesh.setColorAt(i, color);
+    }
+    finishMesh(mesh);
+  }
+  if (bushes.length) {
+    const mesh = new THREE.InstancedMesh(treeAssets.bush, treeAssets.material, bushes.length);
+    for (let i = 0; i < bushes.length; i++) {
+      const p = bushes[i];
+      const d = V(p.d);
+      const scale = p.size;
+      dummy.quaternion.setFromUnitVectors(yAxis, d);
+      dummy.rotateY(p.shade * Math.PI * 2);
+      dummy.position.copy(d).multiplyScalar(RADIUS + p.h - scale * 0.03).sub(t.center);
+      dummy.scale.set(scale * (0.9 + p.shade * 0.25), scale * (0.82 + p.shade * 0.36), scale * (0.94 - p.shade * 0.2));
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      const lum = 0.76 + p.shade * 0.44;
+      const warm = (p.shade * 2 - 1) * 0.08;
+      color.setRGB(lum * (1 + warm * 0.55), lum, lum * (1 - warm * 0.85));
+      mesh.setColorAt(i, color);
+    }
+    finishMesh(mesh);
+  }
+
   group.position.copy(t.center).sub(origin);
   vegetation.add(group);
   return group;
@@ -359,7 +410,9 @@ function updateTrees(now) {
           return;
         }
         current.count = result.trees.length;
-        if (current.count) current.group = buildTreeGroup(t, result.trees);
+        const rocks = Array.isArray(result.rocks) ? result.rocks : [];
+        const bushes = Array.isArray(result.bushes) ? result.bushes : [];
+        if (current.count || rocks.length || bushes.length) current.group = buildTreeGroup(t, result.trees, rocks, bushes);
       }).catch(() => {
         if (revision !== treeRevision) return;
         const current = treeCache.get(t.id);

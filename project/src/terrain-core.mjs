@@ -13,7 +13,7 @@ import {
   fbm,
   field,
   terrainColor,
-  treeAt,
+  scatterAt,
   treeDensity,
   faceDirection,
   tileBounds,
@@ -318,23 +318,28 @@ export function buildTreePatchData(compiled, tile) {
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x > maxPatch || y > maxPatch) {
     throw new RangeError(`buildTreePatchData: patch coordinates must be integers in 0..${maxPatch}.`);
   }
-  const trees = [];
+  const trees = [], rocks = [], bushes = [];
+  const normalizeProp = item => ({ d: [item.d[0], item.d[1], item.d[2]], h: item.h, size: item.size, shade: item.shade });
+  const normalizeKind = kind => (kind === 'broadleaf' || kind === 'pine' || kind === 'fir' ? kind : 'fir');
   for (let cy = 0; cy < TREE_CELLS; cy++) {
     const gy = y * TREE_CELLS + cy;
     for (let cx = 0; cx < TREE_CELLS; cx++) {
       const gx = x * TREE_CELLS + cx;
-      const tree = treeAt(compiled, f, gx, gy, TREE_GRID);
-      if (!tree) continue;
-      trees.push({
-        d: [tree.d[0], tree.d[1], tree.d[2]],
-        h: tree.h,
-        size: tree.size,
-        shade: tree.shade,
-        kind: tree.kind === 'broadleaf' ? 'broadleaf' : 'conifer',
-      });
+      const cell = scatterAt(compiled, f, gx, gy, TREE_GRID);
+      if (cell.tree) {
+        trees.push({
+          d: [cell.tree.d[0], cell.tree.d[1], cell.tree.d[2]],
+          h: cell.tree.h,
+          size: cell.tree.size,
+          shade: cell.tree.shade,
+          kind: normalizeKind(cell.tree.kind),
+        });
+      }
+      if (cell.rock) rocks.push(normalizeProp(cell.rock));
+      if (cell.bush) bushes.push(normalizeProp(cell.bush));
     }
   }
-  return { trees, count: trees.length };
+  return { trees, rocks, bushes, count: trees.length };
 }
 
 function centerDirectionOf(tile) {

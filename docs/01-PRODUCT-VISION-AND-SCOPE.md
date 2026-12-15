@@ -28,7 +28,7 @@ The code's base spherical radius is 100000 m. Using `4πr²` and `2πr`, this im
 
 The generator 2 baked grid adds one resolution choice per world: `grid.n` (cells per cube-face edge). The contract accepts 16–192 with a default of 128; the game UI always generates at 128. At n=128 the nominal cube-face cell spacing is `2 × 100000 / 128 = 1562.5 m` (varying slightly on the sphere), which bounds how finely rivers and lakes can be represented.
 
-## Implemented versus intended (v0.3.0 / world generation v2)
+## Implemented versus intended (v0.4.0 / world generation v2)
 
 | System | Current implementation | Later goal |
 |---|---|---|
@@ -37,7 +37,7 @@ The generator 2 baked grid adds one resolution choice per world: `grid.n` (cells
 | Creation | Ocean canvas; seeded generation; eight brushes (`land`, `ocean`, `raise`, `lower`, `forest`, `grass`, `desert`, `snow`) with great-circle interpolation along fast drags | Richer geographic tools, layered editing, dynamic hydrology from painted land |
 | Terrain edits | Ordered spherical dabs committed on pointer release; sea-relative Land/Ocean targets; single 0.05 biome threshold; spatial stroke bucket index; selective tile reuse through dirty caps | Paint previews, hydrology that responds to paint (new rivers/lakes from edits) |
 | Biomes | Generator 2: six continuous-weight land biomes (`forest`, `grass`, `desert`, `snow`, `tundra`, `savanna`) plus `shore`, `ocean`, `lake`; latitude moisture bands, temperature lapse, simplified rain shadow; blended land palette and inland-water colours. Generator 1 keeps four categorical biomes and old thresholds | Ecological simulation, wetness/drainage-driven biome variation, more climate nuance |
-| Vegetation | Stable cell-keyed procedural near-field trees with canopy-density variation (`treeDensity`) matching forest colour; generator 2 picks layered conifer or faceted broadleaf low-poly assets by climate (`kind`) with per-instance tint variation; excluded from inland water. Generator 1 keeps the original 0.76 occupancy rule and tree look | Distant canopy LOD/impostors, wind/animation, persistent individual changes |
+| Vegetation | Stable cell-keyed procedural near-field vegetation with canopy-density variation (`treeDensity`) matching forest colour; generator 2 picks climate-driven `fir` / `pine` / `broadleaf` species with distinct multi-part low-poly models and scatters boulders and shrubs on non-tree cells; excluded from inland water. Generator 1 keeps the original 0.76 occupancy rule and tree look | Distant canopy LOD/impostors, wind/animation, persistent individual changes |
 | God mode | Orbit, zoom, paint, sea level, sun angle, seed/land/style controls, Generate, Random, Blank ocean | Advanced inspection, bookmarks, staged environmental tools |
 | Exploration | Height-following survey camera | Embodied bird flight, landing, then grounded quadruped movement |
 | Collision | Camera elevation follows sampled terrain/water surface; no physics | Verified collision with terrain and nearby obstacles |
@@ -48,7 +48,7 @@ The generator 2 baked grid adds one resolution choice per world: `grid.n` (cells
 
 The scope matrix is grounded in `project/src/` (`core.mjs`, `v1.mjs`, `grid.mjs`, `gen2.mjs`, `world.mjs`, `terrain-core.mjs`, `terrain.worker.mjs`, `terrain.mjs`, `game.mjs`), `project/index.html`, `project/package.json`, and schemas under `schemas/`. A planned feature is not implemented merely because a previous assistant listed it in a roadmap.
 
-## Explicitly still future (not in v0.3.0)
+## Explicitly still future (not in v0.4.0)
 
 - Bird avatar and walking quadruped; any creature model, animation, or controller.
 - Physics engine, rigid-body collision, triangle-accurate landing, or tree collision.

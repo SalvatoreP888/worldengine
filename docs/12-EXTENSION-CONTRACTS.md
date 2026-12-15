@@ -17,7 +17,7 @@ Three version numbers are independent:
 
 1. **Save format `version`** (`world.mjs` `VERSION = 2`): container shape. The app always writes 2; `validateWorld` accepts 1 and canonicalises it to 2.
 2. **`generator`** (`GENERATOR = 2`): recipe identity. `1` = locked legacy evaluator in `v1.mjs`; `2` = baked grid + gen2 detail/climate/trees.
-3. **App version** (`package.json`, currently `0.3.0`): release identity.
+3. **App version** (`package.json`, currently `0.4.0`): release identity.
 
 Rules:
 
@@ -62,7 +62,7 @@ Rules:
 - **Worker `world` message** carries a structured-clone-friendly serializable world (no `_` derived keys, no functions, strokes reduced to `{tool,d,r,s}`). Worker compiles its own copy via `compileWorld` and keeps only the newest revision's compiled world; older `world` messages are ignored. `build`/`trees` for revisions older than current are ignored silently; requests for unknown/newer revisions return an `error` message.
 - **Main-thread checks:** responses are accepted only from a slot that is `busy` with a matching job kind, matching `revision` and `id`; tile payloads are length/type validated (`positions 3651`, `colors 3651`, `indices 6912`, optional `normals 3651`, gen2 attrs all six of length 1217) and descriptor-matched (`f,l,x,y,center` tolerance 1e-3, `width` relative tolerance). Malformed results or worker errors fail that worker and requeue its job on main.
 - **Cancellation is by revision + required-set pruning:** queued/main entries not in the current required set are deleted during selection; in-flight worker jobs cannot be interrupted but their results are discarded if stale. Bound queues and keep coarse-first/nearest ordering.
-- **Transfer buffers deliberately:** tile position/color/index/normal/attribute arrays are transferred, not copied. Tree payloads are plain arrays of `{d,h,size,shade,kind}` where `kind` is `conifer` or `broadleaf` (generator 1 defaults to `conifer`).
+- **Transfer buffers deliberately:** tile position/color/index/normal/attribute arrays are transferred, not copied. Tree payloads are plain arrays of `{d,h,size,shade,kind}` where `kind` is `fir`, `pine` or `broadleaf` (generator 1 defaults to `fir`; legacy `conifer` is normalised to `fir`); ground-prop payloads are arrays of `{d,h,size,shade}` for rocks and bushes.
 - **Tree jobs use idle capacity only:** `_dispatch` sends tile jobs first, `_dispatchTreeJobs` uses remaining idle slots. Tree promises resolve `{ revision, trees }` or `{ revision, trees: null }` when superseded/dead/disposed; `setWorld` resolves all outstanding tree requests null. If no workers exist/fail, tree patches run on main via `setTimeout(0)` with the same pure `buildTreePatchData`.
 - **New job types** must follow this protocol: revision-tagged request, worker-side stale guard, main-side job/revision/id check, bounded fallback, no unbounded queue.
 

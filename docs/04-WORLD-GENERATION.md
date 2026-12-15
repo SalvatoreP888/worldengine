@@ -198,7 +198,7 @@ rough      = fbm(d, 410, seed+608, 3) × 21 × (0.35 + 0.65·landFactor)
            + fbm(d, 3200, seed+718, 2) × 3.2
 ```
 
-The `crags` term adds sharper peaks, ridges and gullies on high ground (v0.3.0 relief pass) without an additional noise lookup; lowlands keep gentle rolling detail.
+The `crags` term adds sharper peaks, ridges and gullies on high ground (v0.4.0 relief pass) without an additional noise lookup; lowlands keep gentle rolling detail.
 
 Inland-water damping: if any wet corner exists (`hasWet`), `wetBaseDepth = wetLevel − elevBase` and `waterDamp = 1 − 0.9·smooth(wetBaseDepth / 2.4)`, otherwise `waterDamp = 1`:
 
@@ -327,7 +327,7 @@ Generator-1 samples keep exactly the old six-key shape `{ h, surface, biome, tem
 
 The GPU material used for generator-2 terrain reuses these weights/palette rules per fragment (see [05-RENDERING-AND-CAMERAS.md](05-RENDERING-AND-CAMERAS.md)) and adds render-only slope shading (steep faces expose stratified rock; snow settles on gentler high ground; water gets smoother roughness for sun glints) using the `aSlope` attribute; generator-1 terrain stays vertex-coloured with the legacy palette.
 
-### 5.6 Trees and canopy density (generator 2)
+### 5.6 Trees, canopy density and ground props (generator 2)
 
 `treeDensity(seed, d) = clamp(0.62 + fbm(d, 22, seed + 140, 3) × 1.4, 0.1, 1)` — low-frequency canopy density used both for tree occupancy and forest colour.
 
@@ -340,9 +340,11 @@ d = faceDirection(face, u, v)
 f = fieldV2(compiled, d)
 ```
 
-Rejected unless `f.biome === 'forest'`, `f.h >= sea + 35` (code rejects `f.h < sea + 35`), `f.water <= f.h + 0.01` (no inland water), and `hash(x,y,face, seed+103) <= 0.85 × treeDensity(seed, d)`. Accepted candidates return `{ id: "face:x:y", d, h: f.h, size: 3.5 + hash(..., seed+104) × 7, shade: hash(..., seed+105), kind }`, where `kind` is `'broadleaf'` when `(f.temperature − 0.36) + (f.moisture − 0.04) × 0.35 + (hash(..., seed+106) − 0.5) × 0.16 > 0`, otherwise `'conifer'`. The worker tree-patch record keeps `{d,h,size,shade,kind}` and the renderer uses the kind to choose its procedural broadleaf or conifer asset; generator-1 `treeAt` output is unchanged (no `kind`).
+Rejected unless `f.biome === 'forest'`, `f.h >= sea + 35` (code rejects `f.h < sea + 35`), `f.water <= f.h + 0.01` (no inland water), and `hash(x,y,face, seed+103) <= 0.85 × treeDensity(seed, d)`. Accepted candidates return `{ id: "face:x:y", d, h: f.h, size: 3.5 + hash(..., seed+104) × 7, shade: hash(..., seed+105), kind }`, where `kind` is chosen by climate: `fir` when `warmth = (f.temperature − 0.36) + (f.moisture − 0.04) × 0.35 + (hash(..., seed+106) − 0.5) × 0.16 <= 0`; otherwise `pine` in warm, drier forest (`f.moisture < 0.07 && f.temperature > 0.5`) and `broadleaf` in the remaining mild/wet forest. The worker tree-patch record keeps `{d,h,size,shade,kind}` and the renderer uses the kind to choose its procedural `fir`, `pine` or `broadleaf` asset; generator-1 `treeAt` output is unchanged (no `kind`; worker patches normalise it to `fir`).
 
 At `grid = 16384` the nominal cube-plane cell size is about 12.2 m; surface spacing varies with projection. Occupancy varies with forest biome and canopy density (0.1–1).
+
+**Ground props (`cellScatterV2`):** the same single field sample per lattice cell also drives deterministic boulders and shrubs on cells that do not grow a tree (so scattering costs no extra `field()` evaluations). On land (`h > sea + 4`, not ocean/lake): a rock appears when `hash(x,y,face, seed+201) < rockChance` (0.075 on shore/snow/tundra/desert, 0.045 on grass/savanna, 0.018 in forest, otherwise 0.028) with `size = 0.8 + hash(..., seed+202) × 2.6`, `shade = hash(..., seed+203)`; otherwise a bush appears when `hash(..., seed+204) < bushChance × (0.5 + 0.7·treeDensity(seed,d))` (0.14 forest, 0.09 grass/savanna, 0.04 tundra) with `size = 0.9 + hash(..., seed+205) × 1.5`, `shade = hash(..., seed+206)`. `world.scatterAt(compiled, face, x, y, grid)` returns `{ tree, rock, bush }`; worker patches return `{ trees, rocks, bushes, count }` with props shaped `{ d, h, size, shade }`. Generator 1 returns empty prop lists.
 
 ## 6. Generator 1 — preserved legacy recipe (`v1.mjs`, locked)
 
@@ -368,7 +370,7 @@ Legacy files (format v1) are accepted by `validateWorld` and canonicalised to a 
 ## 8. Compatibility rules
 
 - **Generator 1 is frozen.** Its noise constants, brush interpretation, thresholds, palette, and tree rule must not change; `tests/v1-golden.test.mjs` guards this.
-- **Format version vs generator vs app version.** `version` is the file-format version (now 2); `generator` selects the recipe (1 legacy, 2 grid); `package.json` version (0.3.0) is the application release. They are independent.
+- **Format version vs generator vs app version.** `version` is the file-format version (now 2); `generator` selects the recipe (1 legacy, 2 grid); `package.json` version (0.4.0) is the application release. They are independent.
 - **Generator 2 worlds bake only the coarse geography.** The saved grid pins the n×n cube-sphere terrain and water (so grid generation changes only affect newly generated worlds), but the sampled world still depends on the current generator-2 detail noise, stroke interpretation, climate formulas, colour, and tree rules. Changing those semantics is a generator change: bump the generator or format and provide migration/compatibility tests.
 - **Import normalises directions.** `validateWorld` uses `normalizeDirection`: a direction whose length is within 1e-9 of 1 is kept bit-identical (protecting existing v1 golden worlds); any other accepted length in `[0.9, 1.1]` is normalized. This applies to both formats and fixes LP-09.
 - **Never silently reinterpret old worlds.** Preserve the 100 km radius, metre coordinates, cube-face mapping, and hash constants. Add migrations explicitly.
@@ -377,6 +379,6 @@ Legacy files (format v1) are accepted by `validateWorld` and canonicalised to a 
 
 - The design document mentions a `h = min(h, water − 0.4)` clamp before classification for inland water; the implemented code instead keeps the carved terrain height as `h` and derives `surface`/`water` from `wetLevel` when `h < wetLevel − 0.03`. The tests assert smooth shore reconstruction and lake rendering; treat the implemented equations above as authoritative.
 - The design document's climate constants were stated as tunable targets; the implemented constants are those listed in §5.3.
-- Palette keys are independent from v1 (legacy v1 goldens pin the old bytes); v0.3.0 refreshed the generator-2 palette values listed in §5.5 and added density-varied biome tones.
+- Palette keys are independent from v1 (legacy v1 goldens pin the old bytes); v0.4.0 refreshed the generator-2 palette values listed in §5.5 and added density-varied biome tones.
 - Generator-2 biome override requires `h > sea + 28`; `shore` covers `h − sea < 24`, leaving a 24–28 m coastal band that cannot be biome-painted (same `+28` gate as v1, but with a single 0.05 strength threshold instead of the old 0.20/0.22 pair).
 - UI land slider exposes 10–80% while the format and `normalizeSettings` accept 0.05–0.9; the UI clamps imported/generated settings into its 10–80 display range.

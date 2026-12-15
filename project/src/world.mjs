@@ -6,7 +6,7 @@ import {
   faceDirection, faceUV, tileBounds, faceIndex, normalizeDirection, base64ToBytes
 } from './core.mjs';
 import { STYLES as GRID_STYLES, GRID_N, encodeGrid, decodeGrid, generateGrid } from './grid.mjs';
-import { fieldV2, terrainColorV2, treeAtV2, treeDensity, buildStrokeIndex } from './gen2.mjs';
+import { fieldV2, terrainColorV2, treeAtV2, cellScatterV2, treeDensity, buildStrokeIndex } from './gen2.mjs';
 
 export {
   RADIUS, VERSION, GENERATOR, TAU, clamp, mix, smooth, unit, dot, hash, noise, fbm,
@@ -111,6 +111,15 @@ export function terrainColor(sample, compiled, d) {
 export function treeAt(compiled, face, x, y, grid = 16384) {
   if ((compiled.generator ?? 1) === 1) return v1.treeAt(compiled, face, x, y, grid);
   return treeAtV2(compiled, face, x, y, grid);
+}
+
+// Combined cell query used by worker patches: one field sample yields the tree (if
+// any) and optional rock/bush ground props. Generator 1 has no ground props.
+export function scatterAt(compiled, face, x, y, grid = 16384) {
+  if ((compiled.generator ?? 1) === 1) {
+    return { tree: v1.treeAt(compiled, face, x, y, grid), rock: null, bush: null };
+  }
+  return cellScatterV2(compiled, face, x, y, grid);
 }
 
 export { treeDensity };

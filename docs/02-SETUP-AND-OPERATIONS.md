@@ -2,7 +2,7 @@
 
 ## What the project requires
 
-The canonical project uses vanilla JavaScript ES modules, one pinned runtime dependency (`three` version `0.160.1`), and a tiny Node HTTP server. There is no compile/transpile stage. `project/package.json` is version `0.3.0` and advertises Node.js 18 or newer; the Node version actually used for the December 2026 checks was Node **24.18.0** (see `verification/VERIFICATION-REPORT.md`). Compatibility with every advertised Node version has not been tested.
+The canonical project uses vanilla JavaScript ES modules, one pinned runtime dependency (`three` version `0.160.1`), and a tiny Node HTTP server. There is no compile/transpile stage. `project/package.json` is version `0.4.0` and advertises Node.js 18 or newer; the Node version actually used for the December 2026 checks was Node **24.18.0** (see `verification/VERIFICATION-REPORT.md`). Compatibility with every advertised Node version has not been tested.
 
 A renderer launch needs a desktop browser that supports ES modules, module Web Workers, and the WebGL used by this Three.js release. The browser QA harness also needs a Chrome-family browser and Node 24 built-ins (`WebSocket`, `fetch`, `child_process`) — no npm packages are needed for QA.
 
@@ -80,7 +80,7 @@ node tools/refresh-manifest.mjs       # only when deliberately preparing a new h
 ```
 
 - `tools/check-examples.mjs` validates the three example worlds through the actual importer, JSON round-trip, and sampled CPU reconstruction. The generated example is checked for a baked grid. It is not a browser or JSON Schema validator.
-- `tools/verify-handoff.mjs` compares every file listed in `MANIFEST.json` against its recorded size and SHA-256. `MANIFEST.json` was refreshed for handoff edition 3 (game 0.3.0, 2026-12-15) after the v2 source, docs, examples and standalone builds were finalised. `tools/refresh-manifest.mjs` stamps that edition and should only be re-run when deliberately preparing a new release snapshot.
+- `tools/verify-handoff.mjs` compares every file listed in `MANIFEST.json` against its recorded size and SHA-256. `MANIFEST.json` was refreshed for handoff edition 4 (game 0.4.0, 2026-12-15) after the v2 source, docs, examples and standalone builds were finalised. `tools/refresh-manifest.mjs` stamps that edition and should only be re-run when deliberately preparing a new release snapshot.
 - Syntax checks for the modules:
 
 ```sh
@@ -124,7 +124,7 @@ Commands from the repository root (prefix with the explicit Node path on this ma
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/worldgen-playthrough.mjs
 
 # Art-review screenshots (headless Chrome, seed 17 overview/sun 215/zoom, archipelago, highlands peak zoom,
-# forest survey at low altitude, mobile layout) written to QA_TMP_DIR\visual-review.
+# forest survey, canopy-level asset close-up, higher forest view, mobile layout) written to QA_TMP_DIR\visual-review.
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/visual-review.mjs
 
 ```

@@ -239,6 +239,29 @@ function messageMatchesTile(message, tile) {
   return true;
 }
 
+const TREE_KINDS = ['fir', 'pine', 'broadleaf'];
+
+function normalizePropList(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const props = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') return null;
+    const d = item.d;
+    if (
+      !Array.isArray(d) || d.length !== 3 ||
+      !Number.isFinite(d[0]) || !Number.isFinite(d[1]) || !Number.isFinite(d[2])
+    ) {
+      return null;
+    }
+    if (!Number.isFinite(item.h) || !Number.isFinite(item.size) || !Number.isFinite(item.shade)) {
+      return null;
+    }
+    props.push({ d: [d[0], d[1], d[2]], h: item.h, size: item.size, shade: item.shade });
+  }
+  return props;
+}
+
 function normalizeTreeList(value) {
   if (!Array.isArray(value)) return null;
   const trees = [];
@@ -257,10 +280,12 @@ function normalizeTreeList(value) {
     if (!Number.isFinite(item.h) || !Number.isFinite(item.size) || !Number.isFinite(item.shade)) {
       return null;
     }
-    if (item.kind !== undefined && item.kind !== 'conifer' && item.kind !== 'broadleaf') return null;
+    // 'conifer' is the legacy v0.2/v0.3 name for the fir species.
+    const kind = item.kind === 'conifer' ? 'fir' : (item.kind === undefined ? 'fir' : item.kind);
+    if (!TREE_KINDS.includes(kind)) return null;
     trees.push({
       d: [d[0], d[1], d[2]], h: item.h, size: item.size, shade: item.shade,
-      kind: item.kind === 'broadleaf' ? 'broadleaf' : 'conifer'
+      kind
     });
   }
   return trees;
@@ -556,7 +581,7 @@ export class TerrainManager {
       const staleRequests = [...this._treeRequests.values()];
       this._treeRequests.clear();
       for (const request of staleRequests) {
-        request.resolve({ revision: request.revision, trees: null });
+        request.resolve({ revision: request.revision, trees: null, rocks: null, bushes: null });
       }
     }
 
@@ -908,7 +933,9 @@ export class TerrainManager {
       if (!slot.busy || !job || job.kind !== 'trees') return; // stale result
       if (message.revision !== job.revision || message.id !== job.tile.id) return;
       const trees = normalizeTreeList(message.trees);
-      if (!trees) {
+      const rocks = normalizePropList(message.rocks);
+      const bushes = normalizePropList(message.bushes);
+      if (!trees || !rocks || !bushes) {
         this._failWorker(slot, new Error('Terrain worker returned a malformed tree patch.'));
         this._dispatch();
         return;
@@ -918,7 +945,7 @@ export class TerrainManager {
       const request = this._treeRequests.get(job.requestId);
       if (request && request.revision === job.revision && request.state === 'building') {
         this._treeRequests.delete(request.id);
-        request.resolve({ revision: request.revision, trees });
+        request.resolve({ revision: request.revision, trees, rocks, bushes });
       }
       this._dispatch();
       return;
@@ -1043,24 +1070,24 @@ export class TerrainManager {
       this._treeRequests.delete(request.id);
       const state = this._buildState();
       if (!state || state.revision !== request.revision || !this._compiled) {
-        request.resolve({ revision: request.revision, trees: null });
+        request.resolve({ revision: request.revision, trees: null, rocks: null, bushes: null });
         return;
       }
       try {
         const data = buildTreePatchData(this._compiled, request.tile);
-        request.resolve({ revision: request.revision, trees: data.trees });
+        request.resolve({ revision: request.revision, trees: data.trees, rocks: data.rocks || [], bushes: data.bushes || [] });
       } catch (error) {
         this._warnOnce('TerrainManager: main-thread tree patch build failed.', error);
-        request.resolve({ revision: request.revision, trees: null });
+        request.resolve({ revision: request.revision, trees: null, rocks: null, bushes: null });
       }
     };
     if (typeof setTimeout === 'function') setTimeout(run, 0);
     else run();
   }
 
-  // Off-thread tree patch request. Resolves to { revision, trees } where trees
-  // is an array of { d, h, size, shade }; resolves with trees: null when the
-  // request is superseded or cannot be built so callers can retry.
+  // Off-thread tree/prop patch request. Resolves to { revision, trees, rocks, bushes }
+  // where trees are { d, h, size, shade, kind } and props are { d, h, size, shade };
+  // resolves with trees: null when superseded or unavailable so callers can retry.
   requestTreePatch(tile) {
     if (
       !tile ||
@@ -1074,7 +1101,7 @@ export class TerrainManager {
     }
     const state = this._buildState();
     if (this._disposed || !state) {
-      return Promise.resolve({ revision: this._active ? this._active.revision : 0, trees: null });
+      return Promise.resolve({ revision: this._active ? this._active.revision : 0, trees: null, rocks: null, bushes: null });
     }
     const revision = state.revision;
     const id = typeof tile.id === 'string' && tile.id.length > 0
@@ -1085,7 +1112,7 @@ export class TerrainManager {
     if (existing) {
       if (existing.revision === revision) return existing.promise;
       this._treeRequests.delete(id);
-      existing.resolve({ revision: existing.revision, trees: null });
+      existing.resolve({ revision: existing.revision, trees: null, rocks: null, bushes: null });
     }
 
     let resolveRequest = null;
@@ -1414,7 +1441,7 @@ export class TerrainManager {
       const requests = [...this._treeRequests.values()];
       this._treeRequests.clear();
       for (const request of requests) {
-        request.resolve({ revision: request.revision, trees: null });
+        request.resolve({ revision: request.revision, trees: null, rocks: null, bushes: null });
       }
     }
 

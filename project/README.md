@@ -1,4 +1,4 @@
-# Living Planet — World Forge 0.3 (World Generation v2)
+# Living Planet — World Forge 0.4 (World Generation v2)
 
 A Three.js planetary sandbox, not a finished game. One scene and one world-coordinate terrain definition, with a fixed 100,000 m radius at base sea level (125,663.7 km² surface, 628.3 km circumference). Source is vanilla ES modules; Three.js is pinned to 0.160.1 for reproducibility. No build/transpile step.
 
@@ -25,21 +25,21 @@ The preserved v0.1 single-file prototype (`../prototype/Living_Planet_v0.1.html`
 - `src/core.mjs`: shared constants (`RADIUS = 100000`, `VERSION = 2`, `GENERATOR = 2`), math, hash/value-noise/fbm, cube-face addressing, base64, great-circle interpolation, direction normalization.
 - `src/v1.mjs`: locked legacy generator 1 evaluator (original field, colours, trees) so old saves stay pixel-compatible.
 - `src/grid.mjs`: cube-face grid topology/neighbours/duplicate sync, generator-2 raw recipe, land calibration, thermal erosion, priority-flood hydrology + flow accumulation + stream-power carving, lakes/rivers, `u16q` encoding, bilinear sampling with smooth water reconstruction.
-- `src/gen2.mjs`: generator-2 field (grid + detail + indexed strokes + climate + biome weights + water), blended colour, canopy density and trees.
+- `src/gen2.mjs`: generator-2 field (grid + detail + indexed strokes + climate + biome weights + water), blended colour, canopy density, climate-driven tree species (`fir`/`pine`/`broadleaf`) and per-cell ground props (rocks/bushes) via `cellScatterV2`.
 - `src/world.mjs`: public facade — constructors, `generateWorld`, `compileWorld` (grid decode cache + spatial stroke buckets), dispatching `field`/`terrainColor`/`treeAt`, `validateWorld` (v1/v2, normalized directions, v2 settings/grid).
 - `src/terrain-core.mjs`: pure tile geometry (32×32 quads + skirt, analytic normals, gen2 colour attributes), tree patch data, tile bounds, dirty-cap intersection.
 - `src/terrain-material.mjs`: legacy vertex-colour material and per-fragment generator-2 colour shader material (palette synced from `gen2.mjs`).
 - `src/terrain.worker.mjs`: module worker compiling world revisions and building tile/tree payloads with transferred buffers.
 - `src/terrain.mjs`: `TerrainManager` — deterministic quadtree plan, worker pool, pending→active revision swap keeping old terrain visible, dirty-cap geometry reuse, per-revision materials, off-thread tree requests, bounded main-thread fallback, stats.
-- `src/tree-assets.mjs`: procedural low-poly tree asset set — merged vertex-coloured conifer (trunk + three cone tiers) and broadleaf (trunk + four faceted canopy blobs) geometries with a shared flat-shaded material for instanced forest rendering.
-- `src/game.mjs`: scene (sun + cool fill light, sun-direction atmosphere shader, tinted star field), cameras, input/editing, generator controls, per-species tree instancing, saves/import/export, loading overlay, `window.planetDebug`.
-- `src/style.css`, `index.html`: compact DOM HUD, editing panel with generator controls, responsive input surfaces.
-- `tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `tree-assets.test.mjs`, `v1-golden.test.mjs` (+ `v1-golden.json`) — 51 Node tests.
+- `src/tree-assets.mjs`: rebuilt procedural low-poly asset library — fir (flared trunk + seven drooping jagged bough whorls), pine (curved stem + flat umbrella pads), broadleaf (forked trunk + clustered canopy lobes), bush and boulder geometries with a shared flat-shaded vertex-colour material and per-instance tint/roll/scale variation.
+- `src/game.mjs`: scene (sun + cool fill light, sun-direction atmosphere shader, tinted star field), cameras, input/editing, generator controls, tree + rock + shrub instancing, saves/import/export, loading overlay, `window.planetDebug`.
+- `src/style.css`, `index.html`: compact DOM HUD, editing panel with generator controls, inline SVG icon/logo asset sprite, responsive input surfaces (stacked narrow-screen header).
+- `tests/`: `world.test.mjs`, `gen2.test.mjs`, `grid.test.mjs`, `terrain.test.mjs`, `tree-assets.test.mjs`, `v1-golden.test.mjs` (+ `v1-golden.json`) — 54 Node tests.
 - `server.mjs`: minimal local HTTP development server.
 
 ## Verification and current limitations
 
-Run `npm test` from `project/` (or `node --test tests/*.test.mjs`). At the time of writing **51 unit tests pass** (including generator-1 golden comparisons, land calibration, hydrology, stroke index, biome thresholds, grid encoding, analytic normals, shader attributes, procedural tree-asset geometry, tree patch data, dirty-cap bounds). `tools/check-examples.mjs` passes and the headless-Chrome playthrough (`tools/qa/worldgen-playthrough.mjs`) passes **39/39 checks** under software WebGL (SwiftShader): generator controls, land targets, paint interpolation, undo/redo, lakes/biomes, survey flight/trees, no blank terrain frames, save/reload, legacy v1 boot/import, import/export, corrupt-save backup, mobile layout, and no console errors. SwiftShader is not a hardware benchmark; no named-GPU performance run or manual human playthrough is recorded.
+Run `npm test` from `project/` (or `node --test tests/*.test.mjs`). At the time of writing **54 unit tests pass** (including generator-1 golden comparisons, land calibration, hydrology, stroke index, biome thresholds, grid encoding, analytic normals, shader attributes, procedural tree-asset geometry, tree patch data, dirty-cap bounds). `tools/check-examples.mjs` passes and the headless-Chrome playthrough (`tools/qa/worldgen-playthrough.mjs`) passes **39/39 checks** under software WebGL (SwiftShader): generator controls, land targets, paint interpolation, undo/redo, lakes/biomes, survey flight/trees, no blank terrain frames, save/reload, legacy v1 boot/import, import/export, corrupt-save backup, mobile layout, and no console errors. SwiftShader is not a hardware benchmark; no named-GPU performance run or manual human playthrough is recorded.
 
 - Survey is still a free camera, not a modeled bird or walking animal. Height follows sampled terrain/water; there is no rigid-body physics, triangle collision, or obstacle/tree collision.
 - Terrain tiles (33×33 + 128-vertex skirt, analytic normals, optional gen2 colour attributes) and tree patches are built in Web Workers with revision checks, dirty-cap reuse, and atomic pending→active swap. World generation (grid bake + hydrology) is still synchronous on the main thread behind the loading overlay. Limits (`MAX_VISIBLE 420`, `MAX_CACHE 700`, `MAX_LEVEL 15`) and worker budgets have not been performance-tuned on real GPUs.

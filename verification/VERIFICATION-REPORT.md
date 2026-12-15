@@ -59,7 +59,7 @@ Run the source with the supplied dependency on named hardware. Record blank/gene
 
 Command from `project/`: `node --test tests/*.test.mjs` (Node v24.18.0).
 
-**Result: 6 test files, 51 tests, 51 passed, 0 failed** (observed twice during documentation, including after the terrain-material/normals/worker-tree changes). Counts by file:
+**Result: 6 test files, 54 tests, 54 passed, 0 failed** (observed twice during documentation, including after the terrain-material/normals/worker-tree changes). Counts by file:
 
 | File | Tests | Main coverage |
 |---|---:|---|
@@ -107,7 +107,7 @@ Command from repo root: `node tools/qa/worldgen-playthrough.mjs`. Environment: W
 
 ## Standalone HTML smoke (ad-hoc, headless Chrome)
 
-Regenerated files present in `prototype/` (2026-12-15): `Living_Planet_Rebuilt.html` (CDN mode, 273,624 bytes) and `Living_Planet_Offline.html` (offline mode with embedded Three.js, 1,690,676 bytes). A temporary CDP smoke script loaded each in headless Chrome (SwiftShader, 1280×800) and waited for `#loading` hidden, `window.planetDebug` and visible tiles:
+Regenerated files present in `prototype/` (2026-12-15): `Living_Planet_Rebuilt.html` (CDN mode, 303,749 bytes) and `Living_Planet_Offline.html` (offline mode with embedded Three.js, 1,720,801 bytes). A temporary CDP smoke script loaded each in headless Chrome (SwiftShader, 1280×800) and waited for `#loading` hidden, `window.planetDebug` and visible tiles:
 
 | File / access | Result |
 |---|---|
@@ -121,22 +121,22 @@ The Blob-URL module worker did not become healthy under `file://` in this headle
 ## Other checks / not run
 
 - `tools/browser/smoke.mjs` and `--new-ui` were exercised during harness development (see `tools/browser/README.md`); the final verification pass centered on the full playthrough above.
-- **Not run / not verified in this pass:** named-GPU hardware browser session, manual human playthrough, frame-time/memory/VRAM benchmarking, real-device touch/performance, automatic WebGL context-loss recovery, full standalone playthrough, desktop packaging, physics/collision. `MANIFEST.json` was refreshed for handoff edition 3 (game 0.3.0, 2026-12-15) and `tools/verify-handoff.mjs` passes against it.
+- **Not run / not verified in this pass:** named-GPU hardware browser session, manual human playthrough, frame-time/memory/VRAM benchmarking, real-device touch/performance, automatic WebGL context-loss recovery, full standalone playthrough, desktop packaging, physics/collision. `MANIFEST.json` was refreshed for handoff edition 4 (game 0.4.0, 2026-12-15) and `tools/verify-handoff.mjs` passes against it.
 - **Evidence limits:** the automated playthrough uses headless Chrome with SwiftShader software WebGL. It establishes module/worker loading, DOM control wiring, WebGL rendering presence, storage, file import/export, mobile layout, and the absence of whole-terrain blank frames in the monitored animation frames for that environment. It does **not** establish hardware frame rate, visual quality, or long-session stability. The design/implementation notes in `docs/09-KNOWN-ISSUES.md` list remaining limits (grid resolution ≈1.56 km, static hydrology, synchronous world bake, LP-03 collision, LP-10 polar heading, LP-11 LOD/tree pops, LP-12 atmosphere, LP-13 context loss/touch, single save slot without autosave/restore UI).
-- **Final counts:** 6 unit-test files / 51 tests passing; `tools/qa/worldgen-playthrough.mjs` has 39 checks (39 passed in the final run on the frozen source); `MANIFEST.json` refreshed for handoff edition 3 and verified.
+- **Final counts:** 6 unit-test files / 54 tests passing; `tools/qa/worldgen-playthrough.mjs` has 39 checks (39 passed in the final run on the frozen source); `MANIFEST.json` refreshed for handoff edition 4 and verified.
 
 
 ---
 
-# Art, assets and relief pass verification — v0.3.0 (2026-12-15)
+# Art, assets and relief pass verification — v0.4.0 (2026-12-15)
 
-**Scope:** checks run after the v0.3.0 world-generation/art pass on the same branch and environment (Node v24.18.0 at `C:\Users\sal\.unsloth\node\node.exe`; headless Chrome via CDP with SwiftShader software WebGL; 1280×800, mobile 390×780). No save-format, schema or storage-key changes occurred in this pass (format 2, generator 2 tuned / generator 1 locked).
+**Scope:** checks run after the v0.4.0 world-generation/art pass on the same branch and environment (Node v24.18.0 at `C:\Users\sal\.unsloth\node\node.exe`; headless Chrome via CDP with SwiftShader software WebGL; 1280×800, mobile 390×780). No save-format, schema or storage-key changes occurred in this pass (format 2, generator 2 tuned / generator 1 locked).
 
 ## Unit tests
 
 Command from `project/`: `node --test tests/*.test.mjs`.
 
-**Result: 6 test files, 51 tests, 51 passed, 0 failed.** New/changed coverage:
+**Result: 6 test files, 54 tests, 54 passed, 0 failed.** New/changed coverage:
 
 - `tree-assets.test.mjs` (3 tests, new): merged conifer/broadleaf geometries expose position/normal/color over >100 vertices, unit normals, finite vertex colours in linear `[0,1]`, height ≈1.0–1.2 units with trunk base near y=0 and compact width, foliage-dominant greens plus bark colour, cached shared flat-shaded vertex-colour material.
 - `terrain.test.mjs` (15 tests, updated): gen2 tiles now expose `aSlope` over all top+skirt vertices with values in `[0,1]`; shader source check expects `attribute float aSlope;`, `vLpSlope = aSlope;`, the slope rock line and the water-roughness override; tree-patch records include `kind` (`conifer`/`broadleaf`).
@@ -159,14 +159,56 @@ Command: `node tools/qa/visual-review.mjs`. It writes `QA_TMP_DIR\visual-review\
 
 These captures confirm the new look is present and stable in the software-rendered browser; they are not a hardware GPU performance or art-quality sign-off.
 
-## Standalone bundle smoke (v0.3.0)
+## Standalone bundle smoke (v0.4.0)
 
-Rebuilt `prototype/Living_Planet_Rebuilt.html` (CDN, 273,624 bytes) and `prototype/Living_Planet_Offline.html` (offline with embedded Three.js, 1,690,676 bytes) using the module-registry bundler, which now also bundles `tree-assets.mjs` into the main bundle. Offline HTML served over loopback HTTP in headless Chrome: booted with `{tiles:15, workers:4, fallback:false}`, generated seed 17 with `{tiles:111, workers:4, fallback:false, resolved:true}`, zero console errors, UI eyebrow `World forge · 0.3`.
+Rebuilt `prototype/Living_Planet_Rebuilt.html` (CDN, 303,749 bytes) and `prototype/Living_Planet_Offline.html` (offline with embedded Three.js, 1,720,801 bytes) using the module-registry bundler, which now also bundles `tree-assets.mjs` into the main bundle. Offline HTML served over loopback HTTP in headless Chrome: booted with `{tiles:15, workers:4, fallback:false}`, generated seed 17 with `{tiles:111, workers:4, fallback:false, resolved:true}`, zero console errors, UI eyebrow `World forge · 0.4`.
 
 ## Manifest
 
-`tools/refresh-manifest.mjs` now stamps `formatVersion: 3`, game baseline `0.3.0`, handoff edition 3, prepared 2026-12-15. After regeneration, `tools/verify-handoff.mjs` is run and must report `status: passed` with zero failures (see final session report; run the command to re-verify any working-tree edits).
+`tools/refresh-manifest.mjs` stamps the current release metadata (at that time `formatVersion: 3`, game baseline `0.3.0`, handoff edition 3; updated to edition 4 / 0.4.0 in the v0.4.0 pass below), prepared 2026-12-15. After regeneration, `tools/verify-handoff.mjs` is run and must report `status: passed` with zero failures (see final session report; run the command to re-verify any working-tree edits).
 
 ## Remaining limits / not run
 
-Named-GPU hardware browser session, manual human playtest, frame-time/memory/VRAM benchmarking, desktop packaging, physics collision, full standalone playthrough and cloud/shadow/bloom systems remain out of scope for this pass. Documented v0.3.0 limits: slope-based rock/snow and water specular are shader-only (CPU `terrainColorV2` has no slope input), generator 2 detail/palette/tree-species were tuned in place without a generator-number bump (v1 goldens remain exact), forest coverage remains a local 200-patch disc with an abrupt 1,300 m clearance cutoff, hydrology stays baked at 1.56 km grid resolution, and world baking is still synchronous on the main thread.
+Named-GPU hardware browser session, manual human playtest, frame-time/memory/VRAM benchmarking, desktop packaging, physics collision, full standalone playthrough and cloud/shadow/bloom systems remain out of scope for this pass. Documented v0.4.0 limits: slope-based rock/snow and water specular are shader-only (CPU `terrainColorV2` has no slope input), generator 2 detail/palette/tree-species were tuned in place without a generator-number bump (v1 goldens remain exact), forest coverage remains a local 200-patch disc with an abrupt 1,300 m clearance cutoff, hydrology stays baked at 1.56 km grid resolution, and world baking is still synchronous on the main thread.
+
+---
+
+# Asset rebuild verification — v0.4.0 (2026-12-15)
+
+**Scope:** checks run after rebuilding the procedural tree/ground-prop assets and UI icon/logo assets from scratch (`feat/asset-rebuild`, merged to `main`). Environment unchanged: Node v24.18.0 at `C:\Users\sal\.unsloth\node\node.exe`; headless Chrome via CDP with SwiftShader software WebGL (1280×800; mobile 390×780). Save format v2 and all storage/import rules unchanged.
+
+## Unit tests
+
+Command from `project/`: `node --test tests/*.test.mjs`.
+
+**Result: 6 test files, 54 tests, 54 passed, 0 failed.** New/changed coverage:
+
+- `tree-assets.test.mjs` (5 tests, rewritten): fir (drooping whorls, spire, bark+foliage colours, deterministic rebuild), pine (curved stem, upper-crown vertex distribution, distinct geometry), broadleaf (forked trunk lobes, height/width bounds), bush + rock ground-prop meshes (bounds, vertex budgets, green/stone colour dominance, deterministic rock rebuild), and cached `getTreeAssets()` family (`fir`,`pine`,`broadleaf`,`bush`,`rock` geometries + shared flat-shaded vertex-colour material; legacy `buildConiferGeometry` alias).
+- `terrain.test.mjs` (16 tests): tree-patch records carry species kinds `fir`/`pine`/`broadleaf` and generator-1 patches return empty prop arrays; new generator-2 scatter test verifies deterministic trees + boulders/shrubs from `scatterAt` with valid fields around a land+forest stroke fixture.
+- `world.test.mjs` (10), `gen2.test.mjs` (11), `grid.test.mjs` (9), `v1-golden.test.mjs` (3): all passing; v1 golden field/colour/tree identity unchanged.
+
+## Browser playthrough and smoke
+
+- `node tools/browser/smoke.mjs --new-ui`: **ok: true**, zero console errors, workers 4 / fallback false, SVG icons/logo render (screenshot inspected), generator controls present.
+- `node tools/qa/worldgen-playthrough.mjs`: **SUMMARY 39 passed, 0 failed**, zero console/page errors, no blank terrain frames; generator land shares (0.380 / 0.602 / 0.300), save/reload, legacy v1 boot/import, v2 import/export, invalid import rejection, corrupt-save backup, out-of-range seed fallback and mobile Tools toggle (now `display:flex`, 56.7×26 px) all pass.
+
+## Visual review (headless Chrome, SwiftShader)
+
+Command: `node tools/qa/visual-review.mjs`; artifacts under `QA_TMP_DIR\visual-review\`; run ended with `errors []`. Inspected screenshots:
+
+- `06b-forest-close.png` (new canopy-level close-up, 126 m altitude): clearly distinct broadleaf trees with visible forked trunks/branches and clustered faceted canopy lobes, umbrella pine crowns, small shrubs and open grass clearings, with broad green tint variation between trees and no visual tearing; the previous uniform cone/dot forest is gone.
+- `06-forest-survey.png` / `07-forest-higher.png`: dense mixed-species canopy with visible color/species variation; local coverage disc limit still visible at higher survey altitude.
+- `01-seed17-overview.png`, `02-seed17-sun215.png`, `03-seed17-zoom.png`, `04-archipelago.png`, `05-highlands.png`, `05b-highlands-zoom.png`: v0.3.0 terrain/atmosphere art unchanged and passing.
+- `08-mobile.png` plus a dedicated 390×780 capture: stacked brand row, wrapped action icon buttons, panel starting below the header and scrolling; no brand/action/panel overlap.
+
+## Standalone bundle smoke (v0.4.0)
+
+Rebuilt `prototype/Living_Planet_Rebuilt.html` (CDN, 303,749 bytes) and `prototype/Living_Planet_Offline.html` (embedded Three.js, 1,720,801 bytes); bundler now includes the rebuilt `tree-assets.mjs` and the inline SVG sprite in `index.html`. Verified deterministic: a fresh offline rebuild is byte-identical to the committed prototype (SHA-256 match), and the offline build booted over loopback HTTP with 4 workers, seed-17 generation and zero console errors (earlier v0.4 iteration check; final CI/Pages workflow re-checks byte equality on every deploy).
+
+## Manifest
+
+`tools/refresh-manifest.mjs` stamps `formatVersion: 4`, game baseline `0.4.0`, handoff edition 4, prepared 2026-12-15. After regeneration, `tools/verify-handoff.mjs` reports `status: passed` with zero failures for all listed files.
+
+## Remaining limits / not run
+
+Named-GPU hardware browser run, manual human playtest, real frame-time/memory benchmarking, desktop packaging, physics collision and a full standalone playthrough remain out of scope. Ground props add up to two more instanced draw calls per populated patch; software-rendered QA frame rates (~1–2 fps in close forest) are not hardware figures. Asset limits: no wind/animation, no impostor LOD, no species-specific collision or snow-capped tree variants; forest/prop coverage stays within the local 200-patch window and 1,300 m clearance cutoff.

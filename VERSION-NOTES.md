@@ -1,5 +1,36 @@
 # Version notes
 
+## Game v0.4.0 — assets rebuilt from scratch (2026-12-15)
+
+**Branch:** `feat/asset-rebuild` merged into `main`. **Save format:** 2 (unchanged). **Generators:** 2 (tree species selection refined) and 1 (locked legacy). **UI label:** `World forge · 0.4`.
+
+### What changed
+
+- **Tree & ground-prop asset library rebuilt (`project/src/tree-assets.mjs`):** replaced the simple cylinder+cone pair with five deterministic multi-part low-poly assets sharing one flat-shaded, vertex-coloured `MeshStandardMaterial`:
+  - **fir** — flared bark trunk plus seven drooping, jagged star-shaped bough whorls and a small spire (~128 triangles, height ≈1.19);
+  - **pine** — gently curved three-segment stem with bare lower trunk, two visible limbs and four flattened faceted umbrella canopy pads in warm yellow-greens (~126 triangles, height ≈1.2);
+  - **broadleaf** — flared forked trunk with four visible scaffold branches and five clustered, irregularly swollen canopy lobes in varied greens (~168 triangles, width ≈0.8, height ≈1.2);
+  - **bush** — four compact faceted leaf blobs (80 triangles);
+  - **rock** — three deformed, rotated boulder chunks merged into one mesh (~60 triangles) with cool-dark bases and sun-bleached top flecks.
+  All geometry uses position-hashed organic jitter (no tearing), baked dark-underside/sunlit-top vertex colour gradients and per-vertex mottling; `getTreeAssets()` caches the family and material.
+- **World generation species & scattering (`gen2.mjs`, `world.mjs`, `terrain-core.mjs`, `terrain.worker.mjs`, `terrain.mjs`, `game.mjs`):** tree `kind` is now climate-selected between `fir` (cool/cold), `pine` (warm, drier forest) and `broadleaf` (mild/wet forest), with legacy `conifer` normalised to `fir`. A new `cellScatterV2` / `scatterAt` uses the single field sample already taken per tree-lattice cell to place deterministic boulders (shore/snow/tundra/desert 7.5%, grass/savanna 4.5%, forest 1.8%) and shrubs (forest 14%, grass/savanna 9%, tundra 4%) only on non-tree land cells — no extra terrain samples. Worker patches now return `{ trees, rocks, bushes, count }`; `TerrainManager.requestTreePatch` resolves and validates all three lists; `buildTreeGroup` adds up to one boulder and one shrub `InstancedMesh` per populated patch alongside the species tree meshes.
+- **UI vector asset sprite and layout (`index.html`, `style.css`):** added a self-contained inline SVG sprite with a custom planet-with-ring brand mark (used in the header and loading screen), colour-coded brush pictograms (Land, Ocean, Raise, Lower, Forest, Grass, Desert, Snow) and crisp action icons (Tools, God view, Explore, zoom, Save, Export, Import, Rotate, Random dice, Generate sparkles, Blank ocean waves, Undo/Redo). Buttons are flex-aligned, tool icons use per-tool accent colours that switch to dark ink when active, and the loading orb is replaced by the animated SVG logo. On narrow screens the header now stacks the brand above wrapped action rows and moves the scrollable panel below them, fixing overlap.
+- **Tests & visual QA:** `tree-assets.test.mjs` expanded to 5 tests (species geometry bounds, vertex budgets, unit normals, colour families, determinism, cache); `terrain.test.mjs` updated for species kinds and adds a generator-2 scatter test (now 16 tests). `tools/qa/visual-review.mjs` adds a wheel-descended canopy-level close-up (`06b-forest-close.png`). Total unit tests: **54** in 6 files.
+
+### Compatibility
+
+- Save format, schema, storage keys and generator-1 golden compatibility are unchanged. Tree `kind`, rocks and bushes are runtime reconstruction data, not stored in `.planet.json`; existing v2 saves keep their grid/settings/strokes and simply re-render with the rebuilt assets and species rules.
+- Offline/CDN single-file builds regenerated: `prototype/Living_Planet_Offline.html` 1,720,801 bytes; `prototype/Living_Planet_Rebuilt.html` 303,749 bytes. `MANIFEST.json` refreshed as handoff edition 4 / game 0.4.0.
+
+### Evidence
+
+- **Unit tests:** 6 files, **54 passed / 0 failed** (Node v24.18.0).
+- **Playthrough:** `tools/qa/worldgen-playthrough.mjs` **39 / 39** checks in headless Chrome (SwiftShader), zero console/page errors, including mobile Tools toggle reflow.
+- **Visual review:** `tools/qa/visual-review.mjs` captured overview, sun 215°, coast zoom, archipelago, highlands peak zoom, forest survey, canopy-level close-up and higher forest view with zero console errors; screenshots inspected — close-up shows distinct broadleaf/pine silhouettes, trunks/branches, canopy lobes, bushes, varied greens and clearings; mobile capture shows no header/panel overlap.
+- **Standalone:** offline build verified byte-identical to a fresh rebuild (deterministic build) and booted over loopback HTTP with 4 workers, seed-17 generation, zero console errors.
+- **Limits:** still no named-GPU hardware benchmark or manual human playtest; forest coverage remains a local 200-patch disc with a 1,300 m clearance cutoff; no tree/rock collision, wind or impostor LOD; ground-prop draw calls add to software-rendered QA cost.
+
+
 ## Game v0.3.0 — art, assets & relief pass (2026-12-15)
 
 **Branch:** `feat/world-generation-v2` (continued). **Save format:** 2. **Generators:** 2 (default, tuned) and 1 (locked legacy). **UI label:** `World forge · 0.3`.

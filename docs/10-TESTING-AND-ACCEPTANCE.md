@@ -7,7 +7,7 @@
 - **Example checker** (`tools/check-examples.mjs`) validates the three fixtures through the runtime importer and CPU determinism; it is not a browser or JSON Schema validator.
 - **Baseline records** under `verification/` (edition 1) remain evidence of the v0.1 handoff checks; the appended v2 section records December 2026 runs.
 
-Observed in this workspace (see `verification/VERIFICATION-REPORT.md` for details and final numbers): Node v24.18.0, **51 passing unit tests in 6 files**, example checker passed, and the browser playthrough run on headless Chrome with SwiftShader. Re-run the commands yourself; counts may grow if follow-up tests are added.
+Observed in this workspace (see `verification/VERIFICATION-REPORT.md` for details and final numbers): Node v24.18.0, **54 passing unit tests in 6 files**, example checker passed, and the browser playthrough run on headless Chrome with SwiftShader. Re-run the commands yourself; counts may grow if follow-up tests are added.
 
 ## 2. Reproduce the checks
 
@@ -22,7 +22,7 @@ From the repository root:
 
 ```powershell
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/check-examples.mjs
-& 'C:\Users\sal\.unsloth\node\node.exe' tools/verify-handoff.mjs      # verifies the regenerated edition-3 MANIFEST.json
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/verify-handoff.mjs      # verifies the regenerated edition-4 MANIFEST.json
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs --new-ui
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/worldgen-playthrough.mjs
@@ -39,7 +39,7 @@ foreach ($f in 'core','v1','grid','gen2','world','terrain-core','terrain-materia
 
 Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\chrome.exe` (or `LP_CHROME`), `project/node_modules/three` installed, Node 24 built-ins. Default QA output: `C:\Users\sal\AppData\Local\Temp\opencode\lp-qa\`; playthrough screenshots/report in `…\playthrough\`. Each run uses a fresh temporary profile and spawns/kills its own server and Chrome.
 
-## 3. Unit test inventory (6 files, 51 tests as of this writing)
+## 3. Unit test inventory (6 files, 54 tests as of this writing)
 
 ### `project/tests/world.test.mjs` — 10 tests (generator-2 defaults unless stated)
 
@@ -86,7 +86,7 @@ Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\c
 | `encode/decode round-trips within quantisation error, preserves NO_WATER and rejects bad payloads` | u16q encoding error tolerance, water sentinel, invalid payload rejection |
 | `default 128 grid generation completes within budget and reports stats` | Generation time bound and stats fields |
 
-### `project/tests/terrain.test.mjs` — 15 tests (pure helpers + module checks; no browser)
+### `project/tests/terrain.test.mjs` — 16 tests (pure helpers + module checks; no browser)
 
 | Test | Coverage |
 |---|---|
@@ -99,7 +99,8 @@ Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\c
 | `generator 2 tiles carry per-vertex colour attributes over top and skirt` | aH/aWater/aTemp/aMoist/aDensity/aDetail/aSlope lengths and values incl. skirt copies; gen1 tiles omit them |
 | `gen2 terrain material injects shader attributes, uniform and palette` | `createGen2Material` source contains attribute/uniform/palette tokens, slope shading tokens, water-roughness override and custom cache key |
 | `buildTileData is deterministic, does not mutate inputs and accepts cloned descriptors` | Determinism/clone safety |
-| `buildTreePatchData returns deterministic tree lists over the 16x16 global lattice` | Tree patch validation, count/order, fields `{d,h,size,shade,kind}` |
+| `buildTreePatchData returns deterministic tree lists over the 16x16 global lattice` | Tree patch validation, count/order, tree fields `{d,h,size,shade,kind}` with kinds `fir`/`pine`/`broadleaf`; generator-1 prop lists empty |
+| `generator 2 patches scatter deterministic trees, boulders and shrubs from one field sample` | Gen2 land+forest fixture: patches yield trees plus rock/bush props with valid fields and deterministic re-evaluation |
 | `createTileBounds is conservative for sampled points inside a tile` | Angular bounds contain sampled interior points across levels |
 | `tilesIntersectCaps catches every cap that touches sampled tile directions` | True positives/negatives for caps on tile bounds |
 | `tile bounds are tight enough to reuse deep tiles outside a small cap` | Deep tiles outside a small cap are not flagged dirty |
@@ -114,13 +115,15 @@ Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\c
 | `v1 files migrate to canonical v2 records while preserving generator 1 and identity` | `painted-island` v1 → v2 generator 1, default settings, grid null, strokes unchanged, compatible re-validation, field equality |
 | `blank v1 world golden fixture still matches when built through validateWorld` | Hand-written v1 blank+strokes JSON → canonical generator 1 → matches golden |
 
-### `project/tests/tree-assets.test.mjs` — 3 tests
+### `project/tests/tree-assets.test.mjs` — 5 tests
 
 | Test | Coverage |
 |---|---|
-| `procedural conifer asset is a merged, vertex-coloured low-poly tree` | Attributes, unit normals, height/width bounds, trunk base at origin, foliage + bark colours |
-| `procedural broadleaf asset is a merged, vertex-coloured low-poly tree` | Same checks for the clustered-blob broadleaf geometry |
-| `getTreeAssets caches the shared flat-shaded vertex-colour material` | Cached asset set, `MeshStandardMaterial` vertexColors/flatShading, distinct geometries |
+| `fir asset is a layered, drooping-whorl conifer with bark trunk and spire` | Attributes, unit normals, vertex budget, height/bounds, trunk base at origin, green foliage + bark colours, deterministic rebuild |
+| `pine asset has a curved stem and flat umbrella pads distinct from the fir` | Height/base bounds, upper-crown vertex distribution, species geometry distinctness, green dominance |
+| `broadleaf asset has a forked trunk and clustered canopy lobes` | Height/width bounds, vertex budget, green leaf + brown trunk/branch colours |
+| `bush and rock ground-prop assets are compact deterministic low-poly meshes` | Bounds, vertex budgets, green bush / stone-grey rock colour dominance, deterministic rock rebuild |
+| `getTreeAssets caches the rebuilt asset family and shared flat-shaded material` | Cached fir/pine/broadleaf/bush/rock geometries, `MeshStandardMaterial` vertexColors/flatShading, legacy conifer alias |
 
 ## 4. Browser QA scripts
 
@@ -151,7 +154,7 @@ The playthrough writes `playthrough\report.json` (`ok`, `passed`, `failed`, `che
 
 ### `tools/qa/visual-review.mjs` (art review)
 
-Generates screenshots under `QA_TMP_DIR\visual-review\` and records console errors in `errors.json`: seed 17 overview (`01-seed17-overview.png`), sun-angle 215° terminator/atmosphere (`02-seed17-sun215.png`), coast zoom (`03-seed17-zoom.png`), seed 42 archipelago (`04-archipelago.png`), seed 2026 highlands overview + highest-peak zoom (`05-highlands.png`, `05b-highlands-zoom.png`), daylight forest survey descent + higher view (`06-forest-survey.png`, `07-forest-higher.png`) and mobile layout (`08-mobile.png`). It asserts nothing itself; screenshots are inspected manually and the script prints any collected page errors.
+Generates screenshots under `QA_TMP_DIR\visual-review\` and records console errors in `errors.json`: seed 17 overview (`01-seed17-overview.png`), sun-angle 215° terminator/atmosphere (`02-seed17-sun215.png`), coast zoom (`03-seed17-zoom.png`), seed 42 archipelago (`04-archipelago.png`), seed 2026 highlands overview + highest-peak zoom (`05-highlands.png`, `05b-highlands-zoom.png`), daylight forest survey descent (`06-forest-survey.png`), canopy-level asset close-up (`06b-forest-close.png`), higher forest view (`07-forest-higher.png`) and mobile layout (`08-mobile.png`). It asserts nothing itself; screenshots are inspected manually and the script prints any collected page errors.
 
 ## 5. Acceptance matrix v2
 

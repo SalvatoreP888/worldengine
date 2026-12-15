@@ -206,6 +206,8 @@ function handleTrees(message) {
     revision,
     id: message.id ?? tile.id ?? `${tile.f}/${tile.l}/${tile.x}/${tile.y}`,
     trees: data.trees,
+    rocks: data.rocks,
+    bushes: data.bushes,
   });
 }
 

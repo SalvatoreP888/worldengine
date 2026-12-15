@@ -581,7 +581,7 @@ test('buildTreePatchData returns deterministic tree lists over the 16x16 global 
   for (let cy = 0; cy < TREE_CELLS; cy++) {
     for (let cx = 0; cx < TREE_CELLS; cx++) {
       const tree = treeAt(compiled, tile.f, tile.x * TREE_CELLS + cx, tile.y * TREE_CELLS + cy, TREE_GRID);
-      if (tree) expected.push({ d: [tree.d[0], tree.d[1], tree.d[2]], h: tree.h, size: tree.size, shade: tree.shade, kind: tree.kind ?? 'conifer' });
+      if (tree) expected.push({ d: [tree.d[0], tree.d[1], tree.d[2]], h: tree.h, size: tree.size, shade: tree.shade, kind: tree.kind ?? 'fir' });
     }
   }
   assert.deepEqual(data.trees, expected);
@@ -592,8 +592,10 @@ test('buildTreePatchData returns deterministic tree lists over the 16x16 global 
     assert.ok(Number.isFinite(tree.h) && Number.isFinite(tree.size) && Number.isFinite(tree.shade));
     assert.ok(tree.size >= 3.5 && tree.size <= 10.5);
     assert.ok(tree.shade >= 0 && tree.shade <= 1);
-    assert.ok(tree.kind === 'conifer' || tree.kind === 'broadleaf');
+    assert.ok(['fir', 'pine', 'broadleaf'].includes(tree.kind));
   }
+  assert.deepEqual(data.rocks, [], 'generator 1 patches have no ground props');
+  assert.deepEqual(data.bushes, []);
 
   // Deterministic and fresh objects each call.
   const again = buildTreePatchData(compiled, tile);
@@ -605,6 +607,8 @@ test('buildTreePatchData returns deterministic tree lists over the 16x16 global 
   const empty = buildTreePatchData(compiled, tileDesc(4, TREE_LEVEL, 5, 5));
   assert.equal(empty.count, 0);
   assert.deepEqual(empty.trees, []);
+  assert.deepEqual(empty.rocks, []);
+  assert.deepEqual(empty.bushes, []);
 
   assert.throws(() => buildTreePatchData(null, tile), TypeError);
   assert.throws(() => buildTreePatchData(compiled, null), TypeError);
@@ -612,6 +616,36 @@ test('buildTreePatchData returns deterministic tree lists over the 16x16 global 
   assert.throws(() => buildTreePatchData(compiled, { ...tile, f: 6 }), RangeError);
   assert.throws(() => buildTreePatchData(compiled, { ...tile, x: n }), RangeError);
   assert.throws(() => buildTreePatchData(compiled, { ...tile, y: -1 }), RangeError);
+});
+
+test('generator 2 patches scatter deterministic trees, boulders and shrubs from one field sample', () => {
+  const gen2Forest = compileWorld({ ...fixtureWorld, generator: 2, name: 'Gen2 scatter fixture' });
+  const uv = [strokeDir[0] / strokeDir[2], strokeDir[1] / strokeDir[2]];
+  const n = 2 ** TREE_LEVEL;
+  const x0 = Math.floor((uv[0] + 1) * n / 2);
+  const y0 = Math.floor((uv[1] + 1) * n / 2);
+  let trees = 0, rocks = 0, bushes = 0, seenPatch = null;
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const tile = tileDesc(4, TREE_LEVEL, x0 + dx, y0 + dy);
+      const data = buildTreePatchData(gen2Forest, tile);
+      if (data.count + data.rocks.length + data.bushes.length > 0 && !seenPatch) seenPatch = { tile, data };
+      trees += data.trees.length;
+      rocks += data.rocks.length;
+      bushes += data.bushes.length;
+      for (const t of data.trees) assert.ok(['fir', 'pine', 'broadleaf'].includes(t.kind));
+      for (const prop of [...data.rocks, ...data.bushes]) {
+        assert.deepEqual(Object.keys(prop).sort(), ['d', 'h', 'shade', 'size']);
+        assert.ok(Math.abs(Math.hypot(...prop.d) - 1) < 1e-9);
+        assert.ok(prop.size > 0 && prop.size < 5);
+      }
+    }
+  }
+  assert.ok(trees > 0, 'expected gen2 forest trees around the stroke');
+  assert.ok(rocks + bushes > 0, 'expected scattered boulders/shrubs around the stroke');
+  assert.ok(seenPatch);
+  const again = buildTreePatchData(gen2Forest, seenPatch.tile);
+  assert.deepEqual(again, seenPatch.data, 'scatter patches are deterministic');
 });
 
 test('createTileBounds is conservative for sampled points inside a tile', () => {
