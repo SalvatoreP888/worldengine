@@ -47,6 +47,9 @@
   <symbol id="i-desert" viewBox="0 0 24 24"><circle cx="17" cy="7.4" r="3"/><path d="M2.8 19c3.1-4 6.2-4.8 9.2-1.7 2.1-3.4 5.6-3.2 9.2.7"/><path d="M3.2 20.6h17.6"/></symbol>
   <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8"/><path d="M12 5.4L10.1 7.3M12 5.4l1.9 1.9M12 18.6l-1.9-1.9M12 18.6l1.9-1.9M6.2 9.8l.3 2.6M6.2 9.8l2.6.4M17.8 14.2l-.3-2.6M17.8 14.2l-2.6-.4M6.2 14.2l2.2-1.5M17.8 9.8l-2.2 1.5"/></symbol>
 
+  <!-- bird mode -->
+  <symbol id="i-bird" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1.8 12.3c3.5.7 6.2 0 8.2-2 .8-.8 1.8-1.2 3-1.2.1.9.4 1.6.9 2.2 2.1-1.4 4.8-2 8.3-1.8-1.5 1.1-2.8 1.9-3.9 2.4.6.4 1.1.9 1.5 1.6-2.5-.3-4.6 0-6.2.8-2.5 1.2-5.8 1.1-9-.3 2-.4 3.3-1.1 3.9-2.2-1.9.5-4.1.6-6.7.5z"/></symbol>
+
   <!-- top actions and panel -->
   <symbol id="i-eye" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.3"/><ellipse cx="12" cy="12" rx="11" ry="3.5" transform="rotate(-22 12 12)"/></symbol>
   <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.6 8.4l-2.1 5.1-5.1 2.1 2.1-5.1 5.1-2.1z"/><circle cx="12" cy="12" r="0.9" fill="currentColor" stroke="none"/></symbol>
@@ -71,13 +74,14 @@
     <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-logo"></use></svg>
     <div>
       <h1>Living Planet</h1>
-      <div class="eyebrow">World forge · 0.4</div>
+      <div class="eyebrow">World forge · 0.5</div>
     </div>
   </div>
   <nav class="top-actions" aria-label="World controls">
     <button id="toggle-panel" class="panel-toggle" aria-label="Toggle tools panel"><svg class="icon" aria-hidden="true"><use href="#i-tools"></use></svg><span>Tools</span></button>
     <button id="orbit" class="active"><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>God view</span></button>
     <button id="survey"><svg class="icon" aria-hidden="true"><use href="#i-compass"></use></svg><span>Explore</span></button>
+    <button id="bird" class="bird-button" title="Fly as a bird — real lift, drag, flap thrust and stall"><svg class="icon" aria-hidden="true"><use href="#i-bird"></use></svg><span>Bird</span></button>
     <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg></button>
     <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"></use></svg></button>
     <button id="save"><svg class="icon" aria-hidden="true"><use href="#i-save"></use></svg><span>Save</span></button>
@@ -160,6 +164,22 @@
 <div id="crosshair" class="hide"></div>
 <div id="toast" role="status" class="toast"></div>
 
+<div id="flight-hud" class="flight-hud hide" aria-label="Flight instruments">
+  <div class="fh-cell"><small>Airspeed</small><b><span id="flight-speed">—</span><i>km/h</i></b></div>
+  <div class="fh-cell"><small>Above ground</small><b><span id="flight-alt">—</span><i>m</i></b></div>
+  <div class="fh-cell"><small>Climb</small><b><span id="flight-vario">—</span><i>m/s</i></b></div>
+  <div class="fh-cell"><small>Heading</small><b><span id="flight-heading">—</span><i>°</i></b></div>
+  <div class="fh-cell fh-wings" id="fh-wings" data-lift="good"><small id="flight-mode">Gliding</small><b><span id="flight-flap">0</span><i>% flap</i></b><div class="fh-meter" aria-hidden="true"><span id="flight-lift-bar"></span></div></div>
+</div>
+<div id="stall-banner" class="stall-banner hide" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-bird"></use></svg>
+  <div><b id="stall-title">Stall — losing lift</b><span id="stall-help">Flap (Space) or dive (S) to recover.</span></div>
+</div>
+<div id="flight-help" class="flight-help hide">
+  <b>How to fly</b>
+  <span><kbd>W</kbd> climb / <kbd>S</kbd> dive · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>Space</kbd> flap · <kbd>Shift</kbd> tuck · <kbd>X</kbd> air brake · <kbd>R</kbd> relaunch · <kbd>Esc</kbd> God view. Drag to steer, scroll to zoom the chase camera.</span>
+</div>
+
 <div class="bottom">
   <div class="status">
     <div class="stat"><small>Mode</small><b id="mode-stat">God</b></div>
@@ -176,6 +196,18 @@
   <span></span><button data-key="KeyW">↑</button><button data-key="KeyE">+</button>
   <button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button>
   <span></span><button data-key="KeyQ">−</button>
+</div>
+
+<div class="move-pad bird-pad hide" id="bird-pad" aria-label="Bird flight controls">
+  <button data-key="KeyW" title="Climb">▲<small>Climb</small></button>
+  <button data-key="Space" title="Flap wings">Flap</button>
+  <button data-key="KeyS" title="Dive">▼<small>Dive</small></button>
+  <button data-key="KeyA" title="Bank left">◀</button>
+  <button data-key="ShiftLeft" title="Tuck wings">Tuck</button>
+  <button data-key="KeyD" title="Bank right">▶</button>
+  <button data-key="KeyX" title="Air brake">Brake</button>
+  <button data-key="KeyR" title="Relaunch">Reset</button>
+  <span></span>
 </div>
 
 <div id="loading">

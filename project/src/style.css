@@ -398,6 +398,143 @@ input[type=range]::-moz-range-thumb {
 .desktop-only { display: inline; }
 .move-pad { display: none; }
 
+/* ---------- bird flight mode ---------- */
+#viewport.flight { cursor: grab; }
+#viewport.flight.drag { cursor: grabbing; }
+#bird .icon { fill: currentColor; stroke: none; }
+body.bird-mode .toast { top: 222px; }
+body.bird-mode .legend { display: none; }
+
+.flight-hud {
+  position: absolute;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: stretch;
+  padding: 8px 4px;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(165deg, rgba(15, 28, 38, .9), rgba(7, 15, 22, .93));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .06);
+  backdrop-filter: blur(14px) saturate(1.1);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 3;
+}
+body.bird-mode .flight-hud { display: flex; }
+.fh-cell {
+  padding: 0 13px;
+  min-width: 94px;
+  border-right: 1px solid rgba(168, 214, 206, .12);
+}
+.fh-cell:last-child { border-right: 0; }
+.fh-cell small {
+  display: block;
+  color: var(--muted);
+  font-size: 8.5px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+.fh-cell b { display: flex; align-items: baseline; gap: 3px; font-size: 16px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.fh-cell b i { font-style: normal; font-size: 9px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
+.fh-wings { min-width: 106px; }
+.fh-wings[data-lift="low"] small { color: var(--warm); }
+.fh-wings[data-lift="stall"] small { color: #ff8f7a; }
+.fh-meter {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: rgba(168, 214, 206, .14);
+  overflow: hidden;
+}
+.fh-meter span {
+  display: block;
+  height: 100%;
+  width: 50%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #6fbf95, #c2efcb);
+  transition: width .16s linear, background .2s;
+}
+.fh-wings[data-lift="low"] .fh-meter span { background: linear-gradient(90deg, #c79755, #f4ce9b); }
+.fh-wings[data-lift="stall"] .fh-meter span { background: linear-gradient(90deg, #c65446, #ff9b86); }
+
+.flight-help {
+  position: absolute;
+  top: 136px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  max-width: min(820px, calc(100vw - 44px));
+  padding: 6px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: linear-gradient(165deg, rgba(15, 28, 38, .78), rgba(7, 15, 22, .82));
+  color: #c9dad4;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  z-index: 2;
+}
+body.bird-mode .flight-help { display: flex; }
+body.bird-mode .flight-help.hide { display: none !important; }
+.flight-help b { color: var(--text); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; font-size: 10px; }
+.flight-help kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border-radius: 5px;
+  border: 1px solid rgba(168, 214, 206, .26);
+  background: rgba(9, 18, 25, .85);
+  color: var(--accent);
+  font: 600 10px/1.4 inherit;
+  text-align: center;
+}
+
+.stall-banner {
+  position: absolute;
+  top: 174px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 143, 122, .62);
+  background: linear-gradient(180deg, rgba(55, 24, 22, .94), rgba(27, 14, 15, .95));
+  color: #ffe1d9;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .42), 0 0 26px rgba(255, 120, 96, .16);
+  pointer-events: none;
+  z-index: 4;
+  animation: lp-stall-pulse 1.05s ease-in-out infinite;
+}
+.stall-banner .icon { width: 22px; height: 22px; color: #ff9b86; fill: currentColor; stroke: none; }
+.stall-banner b { display: block; font-size: 13px; letter-spacing: .02em; }
+.stall-banner span { display: block; margin-top: 2px; font-size: 11px; color: #e3bab0; }
+@keyframes lp-stall-pulse {
+  0%, 100% { box-shadow: 0 12px 32px rgba(0, 0, 0, .42), 0 0 16px rgba(255, 120, 96, .12); }
+  50% { box-shadow: 0 12px 32px rgba(0, 0, 0, .42), 0 0 30px rgba(255, 120, 96, .34); }
+}
+
+.bird-pad { grid-template-columns: repeat(3, 46px); }
+.bird-pad button { flex-direction: column; gap: 0; min-height: 36px; padding: 5px 2px; font-size: 11px; line-height: 1.05; }
+.bird-pad button small { font-size: 7.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+.bird-pad button:active { background: linear-gradient(180deg, #c2efcb, #9eddb0); color: #10241a; }
+.bird-pad button:active small { color: #1e4430; }
+@media (prefers-reduced-motion: reduce) {
+  .stall-banner { animation: none; }
+}
+
 @media (max-width: 760px) {
   header { top: 10px; left: 12px; right: 12px; flex-direction: column; align-items: flex-start; gap: 8px; }
   .brand h1 { font-size: 12px; }
@@ -433,6 +570,27 @@ input[type=range]::-moz-range-thumb {
   }
   .move-pad button { padding: 8px; touch-action: none; }
   .move-pad.hide { display: none !important; }
+  body.bird-mode .toast { top: 206px; }
+  .flight-hud {
+    top: 106px;
+    left: 12px;
+    right: 12px;
+    transform: none;
+    padding: 6px 2px;
+    justify-content: space-between;
+  }
+  .fh-cell { padding: 0 7px; min-width: 0; flex: 1 1 0; }
+  .fh-cell small { font-size: 7.5px; letter-spacing: .08em; margin-bottom: 3px; }
+  .fh-cell b { font-size: 12px; gap: 2px; }
+  .fh-cell b i { font-size: 8px; }
+  .fh-wings { flex: 1.25 1 0; min-width: 0; }
+  .fh-meter { margin-top: 4px; height: 3px; }
+  body.bird-mode .flight-help { display: none !important; }
+  .stall-banner { top: 154px; max-width: calc(100vw - 24px); padding: 8px 12px; }
+  .stall-banner b { font-size: 12px; }
+  .stall-banner span { font-size: 10px; }
+  .bird-pad { bottom: 122px; right: 12px; grid-template-columns: repeat(3, 44px); gap: 4px; }
+  .bird-pad .move-pad, .bird-pad button { touch-action: none; }
 }
 
 @media (max-height: 660px) {

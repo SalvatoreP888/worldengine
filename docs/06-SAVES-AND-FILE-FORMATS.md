@@ -20,6 +20,8 @@ This is still **one manual local slot**, regardless of the world's displayed nam
 
 Import is not an automatic local save. After importing, status becomes **Unsaved changes** until Save is clicked. Export does not mark the local slot as saved.
 
+**v0.5.0 bird flight adds no save fields.** The Bird mode pose, velocity, bank, controls, crash countdown, chase-camera distance and flight HUD are ephemeral runtime state, like the camera; no format/version/schema change was made. Opening v0.2–v0.5 worlds, flying, relaunching and leaving God view leaves the canonical world record byte-identical (checked by the browser playthrough).
+
 Startup details (`readStoredWorld`):
 
 1. If `localStorage` is unavailable/throws, boot continues with a fresh v2 default blank world (`newWorld()`).

@@ -5,7 +5,7 @@ This is a source-grounded description of the pure world modules in `project/src/
 - `core.mjs` — constants, math, hash/noise/fbm, cube-face addressing, base64 helpers.
 - `v1.mjs` — the **locked** legacy generator 1 evaluator (exact original v0.1 recipe).
 - `grid.mjs` — cube-face grid topology, generator 2 terrain recipe, erosion, hydrology, lakes/rivers, quantized encoding, bilinear sampling.
-- `gen2.mjs` — generator 2 field evaluation (grid + detail + strokes + climate/biomes + water), blended colours, trees.
+- `gen2.mjs` — generator 2 field evaluation (grid + detail + strokes + climate/biomes + water), blended colours, canopy density, climate-driven tree species (`classifyTreeKind`) and per-cell ground-prop scatter (`cellScatterV2`).
 - `world.mjs` — public facade and save validation/dispatch.
 
 All distances are metres unless marked as cube coordinates, radians, or dimensionless noise. **`RADIUS = 100000`, `VERSION = 2`, `GENERATOR = 2`** (`core.mjs`). The design contract is `docs/superpowers/specs/2026-12-15-world-generation-v2-design.md`; where this document and the code differ, the code is authoritative (see the closing "Notes and known discrepancies").
@@ -370,7 +370,7 @@ Legacy files (format v1) are accepted by `validateWorld` and canonicalised to a 
 ## 8. Compatibility rules
 
 - **Generator 1 is frozen.** Its noise constants, brush interpretation, thresholds, palette, and tree rule must not change; `tests/v1-golden.test.mjs` guards this.
-- **Format version vs generator vs app version.** `version` is the file-format version (now 2); `generator` selects the recipe (1 legacy, 2 grid); `package.json` version (0.4.0) is the application release. They are independent.
+- **Format version vs generator vs app version.** `version` is the file-format version (now 2); `generator` selects the recipe (1 legacy, 2 grid); `package.json` version (0.5.0) is the application release. They are independent.
 - **Generator 2 worlds bake only the coarse geography.** The saved grid pins the n×n cube-sphere terrain and water (so grid generation changes only affect newly generated worlds), but the sampled world still depends on the current generator-2 detail noise, stroke interpretation, climate formulas, colour, and tree rules. Changing those semantics is a generator change: bump the generator or format and provide migration/compatibility tests.
 - **Import normalises directions.** `validateWorld` uses `normalizeDirection`: a direction whose length is within 1e-9 of 1 is kept bit-identical (protecting existing v1 golden worlds); any other accepted length in `[0.9, 1.1]` is normalized. This applies to both formats and fixes LP-09.
 - **Never silently reinterpret old worlds.** Preserve the 100 km radius, metre coordinates, cube-face mapping, and hash constants. Add migrations explicitly.
@@ -379,6 +379,6 @@ Legacy files (format v1) are accepted by `validateWorld` and canonicalised to a 
 
 - The design document mentions a `h = min(h, water − 0.4)` clamp before classification for inland water; the implemented code instead keeps the carved terrain height as `h` and derives `surface`/`water` from `wetLevel` when `h < wetLevel − 0.03`. The tests assert smooth shore reconstruction and lake rendering; treat the implemented equations above as authoritative.
 - The design document's climate constants were stated as tunable targets; the implemented constants are those listed in §5.3.
-- Palette keys are independent from v1 (legacy v1 goldens pin the old bytes); v0.4.0 refreshed the generator-2 palette values listed in §5.5 and added density-varied biome tones.
+- Palette keys are independent from v1 (legacy v1 goldens pin the old bytes); v0.4.0 refreshed the generator-2 palette values listed in §5.5 and added density-varied biome tones. **v0.5.0 adds bird flight only** — no generator-1/2 formula, grid encoding, palette, tree/scatter rule, save format or seed identity changed; flight consumes `field(compiled, direction).surface` read-only through `birdSurface()` in `game.mjs` and never feeds back into compiled geography.
 - Generator-2 biome override requires `h > sea + 28`; `shore` covers `h − sea < 24`, leaving a 24–28 m coastal band that cannot be biome-painted (same `+28` gate as v1, but with a single 0.05 strength threshold instead of the old 0.20/0.22 pair).
 - UI land slider exposes 10–80% while the format and `normalizeSettings` accept 0.05–0.9; the UI clamps imported/generated settings into its 10–80 display range.

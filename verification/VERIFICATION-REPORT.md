@@ -212,3 +212,43 @@ Rebuilt `prototype/Living_Planet_Rebuilt.html` (CDN, 303,749 bytes) and `prototy
 ## Remaining limits / not run
 
 Named-GPU hardware browser run, manual human playtest, real frame-time/memory benchmarking, desktop packaging, physics collision and a full standalone playthrough remain out of scope. Ground props add up to two more instanced draw calls per populated patch; software-rendered QA frame rates (~1–2 fps in close forest) are not hardware figures. Asset limits: no wind/animation, no impostor LOD, no species-specific collision or snow-capped tree variants; forest/prop coverage stays within the local 200-patch window and 1,300 m clearance cutoff.
+
+---
+
+# Bird flight verification — v0.5.0 (2026-12-15)
+
+**Scope:** verification after adding Bird mode (procedural Three.js raptor + pure force-based flight physics, chase camera, flight HUD, touch pad, crash/relaunch) on branch `feat/bird-flight`, merged to `main`. Environment unchanged: Node v24.18.0 at `C:\Users\sal\.unsloth\node\node.exe`; headless Chrome via CDP with SwiftShader software WebGL (1280×800 desktop; 390×780 portrait). Save format v2, generators 1/2, storage keys, examples and v1 goldens unchanged.
+
+## Unit tests
+
+Command from `project/`: `node --test tests/*.test.mjs`.
+
+**Result: 8 test files, 73 tests, 73 passed, 0 failed.**
+
+- `bird-flight.test.mjs` (new, 14): gravity free-fall, stable neutral glide (L/D, sink, lift≈W cosγ), flap thrust + coast-down, climbing with flap, climb-without-flap stall + recovery, low-speed stall + dive recovery, banked turn + auto-level, dive/tuck speed & drag, aero coefficient/stall split, thin-air high-altitude stall, terrain snap/no-tunnel/crash, invalid input/callback atomicity, determinism/orthonormal orientation/frame-rate consistency/poles, reset relaunch.
+- `bird-assets.test.mjs` (new, 5): cached 8-geometry family + feather/keratin/eye materials (1,980 triangles), lofted body/head/hooked beak geometry & determinism, mirrored 2.14 m wings with dark primaries/warm coverts, banded tail + talons/eyes, articulated rig glide/flap/wrist-lag/tuck/brake/head poses + dispose.
+- Existing suites: `world` 10, `gen2` 11, `grid` 9, `terrain` 16, `tree-assets` 5, `v1-golden` 3 — all pass; generator-1 golden outputs and v2 save round-trips unchanged.
+
+## Browser QA
+
+- `node tools/browser/smoke.mjs --new-ui`: **ok: true**, consoleErrors [], 4 workers, fallback false, exceptions 0, tiles 111.
+- `node tools/qa/worldgen-playthrough.mjs`: **SUMMARY 50 passed, 0 failed**, zero console/page errors, zero blank terrain frames (367 monitored frames). New section L2 + mobile Bird checks passed: Bird entry with HUD/visible 3D bird/panel hidden; Space+W climb (thrust 8.6 N, vario 4.2 m/s, +1.2 m); live HUD speed/vario/mode; D bank 60° and heading +9.8°; S+Shift tuck dive (speed 23.3 from 21.6, vario −12.3 m/s, path < −15°); ocean splash at 32.3 m/s with `Splash! Re-launching in a safe glide…` toast; auto relaunch at 170 m / 25.9 m/s clearing crash flags; R relaunch; Escape → God view, panel restored, mode label God, world JSON byte-identical; 390×780 Bird HUD (106–153 px), bird pad (539–658 px), status top 668 px — no overlaps; synthetic touch Flap pointerdown drove `flapPower` 0.70. Screenshots `12-bird-entry.png`, `12b-bird-flight.png`, `12c-bird-bank.png`, `12d-bird-splash.png`, `12e-bird-relaunched.png`, `13-mobile-bird.png` saved.
+- Ad-hoc standalone/offline smoke (script run with the production offline HTML served over loopback HTTP): booted with 4 workers, generated seed 17, entered Bird mode, flap climbed, zero console errors; fresh offline rebuild is byte-identical to committed `prototype/Living_Planet_Offline.html` (SHA-256 `41215322c21d3590e1b5cfa2e30fd85707e5d99e3c82c0c54575e21804760820`).
+
+## Visual review
+
+`node tools/qa/visual-review.mjs` completed with `errors []`; new captures inspected:
+
+- `07b-bird-glide.png`: golden-brown raptor ~300 px wingspan over dense 35k-tree forest and coastline; back/wing-tip/tail colour separation, fanned tail and flight HUD readable at 1280×800.
+- `07c-bird-flap.png`: flapping pose while climbing with HUD Flapping 100% and +climb; forest/trees streamed around the chase camera.
+- `07d-bird-bank.png`: 60° bank with rolled horizon, wing silhouette and banked turn; no console errors.
+- `07e-bird-close.png`: 2.6 m close-up showing layered golden coverts/secondaries, dark fingered primaries, dark body, pale head/neck, banded tail and tucked talons.
+- Prior `01`–`06b`, `08` captures remain unchanged (terrain/atmosphere/tree art). Mobile Bird HUD/pad screenshot `13-mobile-bird.png` inspected: full wingspan fits, no HUD/pad/status overlap.
+
+## Manifest
+
+`tools/refresh-manifest.mjs` stamps `formatVersion: 4`, game baseline `0.5.0`, handoff edition 5, prepared 2026-12-15. `tools/verify-handoff.mjs` reports `status: passed` after regeneration (all files listed, zero failures).
+
+## Remaining limits / not run
+
+Named-GPU hardware session, manual human playtest, real frame-time/memory/VRAM benchmarking, desktop packaging, landing/perching, tree/triangle collision, weather/thermals/wind, and a full standalone playthrough remain out of scope. Dense-forest Bird mode under SwiftShader can run near 1 fps and therefore in slow motion (dt clamp 0.05 s/frame); ocean/blank-world QA runs ~9–12 fps. Flight uses a stability-augmented flight-path trim rather than raw 6-DOF control-surface inertia; there is no sideslip/yaw model. Birds can pass through tree crowns; terrain/water contact samples `field.surface` once per frame. Flight state is ephemeral and never saved.

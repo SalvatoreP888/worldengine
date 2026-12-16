@@ -17,7 +17,7 @@ Three version numbers are independent:
 
 1. **Save format `version`** (`world.mjs` `VERSION = 2`): container shape. The app always writes 2; `validateWorld` accepts 1 and canonicalises it to 2.
 2. **`generator`** (`GENERATOR = 2`): recipe identity. `1` = locked legacy evaluator in `v1.mjs`; `2` = baked grid + gen2 detail/climate/trees.
-3. **App version** (`package.json`, currently `0.4.0`): release identity.
+3. **App version** (`package.json`, currently `0.5.0`): release identity.
 
 Rules:
 
@@ -63,7 +63,7 @@ Rules:
 - **Main-thread checks:** responses are accepted only from a slot that is `busy` with a matching job kind, matching `revision` and `id`; tile payloads are length/type validated (`positions 3651`, `colors 3651`, `indices 6912`, optional `normals 3651`, gen2 attrs all six of length 1217) and descriptor-matched (`f,l,x,y,center` tolerance 1e-3, `width` relative tolerance). Malformed results or worker errors fail that worker and requeue its job on main.
 - **Cancellation is by revision + required-set pruning:** queued/main entries not in the current required set are deleted during selection; in-flight worker jobs cannot be interrupted but their results are discarded if stale. Bound queues and keep coarse-first/nearest ordering.
 - **Transfer buffers deliberately:** tile position/color/index/normal/attribute arrays are transferred, not copied. Tree payloads are plain arrays of `{d,h,size,shade,kind}` where `kind` is `fir`, `pine` or `broadleaf` (generator 1 defaults to `fir`; legacy `conifer` is normalised to `fir`); ground-prop payloads are arrays of `{d,h,size,shade}` for rocks and bushes.
-- **Tree jobs use idle capacity only:** `_dispatch` sends tile jobs first, `_dispatchTreeJobs` uses remaining idle slots. Tree promises resolve `{ revision, trees }` or `{ revision, trees: null }` when superseded/dead/disposed; `setWorld` resolves all outstanding tree requests null. If no workers exist/fail, tree patches run on main via `setTimeout(0)` with the same pure `buildTreePatchData`.
+- **Tree jobs use idle capacity only:** `_dispatch` sends tile jobs first, `_dispatchTreeJobs` uses remaining idle slots. Tree promises resolve `{ revision, trees, rocks, bushes }` or null payloads when superseded/dead/disposed; `setWorld` resolves all outstanding tree requests with null payloads. If no workers exist/fail, tree patches run on main via `setTimeout(0)` with the same pure `buildTreePatchData`.
 - **New job types** must follow this protocol: revision-tagged request, worker-side stale guard, main-side job/revision/id check, bounded fallback, no unbounded queue.
 
 ## 7. Dirty caps, terrain swap, and material lifecycle
@@ -89,16 +89,16 @@ Rules:
 - **Startup restore:** read `living-planet-world-v2`, else `living-planet-world-v1`; on failure copy raw text to `<key>-backup` (best effort) and boot a fresh v2 blank world with a visible boot toast. Never silently overwrite the unreadable original without a backup attempt. A future backup-restore UI must read those keys without deleting them unexpectedly.
 - **Save/export:** Save writes only the v2 key and surfaces storage failure with export guidance. Export writes pretty JSON and confirms only initiation. Import is undoable and not auto-saved.
 - **Known gaps to address deliberately:** single slot, no autosave/multi-tab conflict handling, no backup rotation, no restore UI, grid decode error during compile can escape the import toast (e.g. elevation code 65535), undo snapshots duplicate grid strings. Fixing these requires new tests and explicit format decisions.
-- Player camera/mode, bookmarks, sun/time, and undo history are not persisted; adding any of them is a new format/migration decision.
+- Player camera/mode, **bird flight state**, bookmarks, sun/time, and undo history are not persisted; adding any of them is a new format/migration decision. v0.5.0 flight is intentionally ephemeral so old saves stay valid.
 
 ## 10. Rendering, LOD, and future traversal/physics
 
 - Keep persistent world cells/tiles/patches separate from view-dependent meshes; a render patch can split/disappear without changing world edits or tree identity (`id = face:x:y`).
 - Selection is a **deterministic ideal quadtree plan** from camera + world (`_buildPlan`): split candidates pass the horizon/angular gate and `width/actualDist > SPLIT_THRESHOLD (0.26)`; the highest-score leaf splits first (`+3` leaves) while leaves stay ≤ `MAX_VISIBLE = 420`; plan nodes are all queued/required; `MAX_CACHE = 700` leaves headroom above the ≤558-node plan. Do not make the plan depend on which tiles are ready (that caused churn). Parent stays visible until all four children are ready; skirts hide some gaps but are not crack-free stitching, geomorphing, or shared-normal proof. Measure before changing these limits.
 - Trees: fixed 16,384² per-face lattice, level-10 patches of 16×16, 1,300 m clearance cutoff, nearest 200 patches, up to 16 worker requests per 140 ms update once settled. New vegetation types or persistent individual tree edits need their own saved representation and identity contract.
-- Define radial up/gravity and tangent frames explicitly for future bird/animal controllers; transport orientation across poles (LP-10). A body above `field` is not automatically above the coarse visible triangles; add colliders and landing-readiness using the same canonical terrain (and `stats.resolved`/`onSwap`).
+- **Bird mode contract (implemented in v0.5.0):** `bird-flight.mjs` is pure and deterministic in planet-centred metres; `surface(dir)` returns surface elevation above `RADIUS` (game passes `field(compiled, dir).surface` plus `seaLevel: world.sea`); step inputs `{pitch, bank, flap, tuck, brake}` are clamped; invalid input/order throws and leaves state untouched. Orientation basis is local `+X left, +Y dorsal, +Z forward` with a Three.js-compatible quaternion; render placement is `position − origin`. `bird-assets.mjs` owns the procedural rig (`getBirdAssets`, `createBird`); its geometries/materials are cached and shared across instances. `game.mjs` treats `birdTelemetry` as view-only between steps and never writes flight state into `world`. `terrain.update` receives `'survey'` in Bird mode (never `'bird'`); tree height/focus use bird AGL and a radians-offset look-ahead. For future landing/animal controllers: define radial up/gravity and tangent frames explicitly, transport orientation across poles (LP-10), and add colliders/landing-readiness using canonical terrain (plus `stats.resolved`/`onSwap`). A body above `field` is not automatically above the coarse visible triangles.
 - Keep simulation step clamped separately from real frame-time measurement. If adding fixed-step physics, cap catch-up and interpolate presentation; document local-origin consequences.
-- `window.planetDebug` is the supported diagnostic surface (`getWorld`, `sample`, `stats`); keep it serializable and free of game-rule shortcuts (no edit/camera setters).
+- `window.planetDebug` is the supported diagnostic surface (`getWorld`, `sample`, `stats`, where `stats().bird` exposes serializable flight telemetry); keep it serializable and free of game-rule shortcuts (no edit/camera setters).
 
 ## 11. Simulation scope
 

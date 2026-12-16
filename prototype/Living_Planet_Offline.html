@@ -404,6 +404,143 @@ input[type=range]::-moz-range-thumb {
 .desktop-only { display: inline; }
 .move-pad { display: none; }
 
+/* ---------- bird flight mode ---------- */
+#viewport.flight { cursor: grab; }
+#viewport.flight.drag { cursor: grabbing; }
+#bird .icon { fill: currentColor; stroke: none; }
+body.bird-mode .toast { top: 222px; }
+body.bird-mode .legend { display: none; }
+
+.flight-hud {
+  position: absolute;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: stretch;
+  padding: 8px 4px;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(165deg, rgba(15, 28, 38, .9), rgba(7, 15, 22, .93));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .06);
+  backdrop-filter: blur(14px) saturate(1.1);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 3;
+}
+body.bird-mode .flight-hud { display: flex; }
+.fh-cell {
+  padding: 0 13px;
+  min-width: 94px;
+  border-right: 1px solid rgba(168, 214, 206, .12);
+}
+.fh-cell:last-child { border-right: 0; }
+.fh-cell small {
+  display: block;
+  color: var(--muted);
+  font-size: 8.5px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+.fh-cell b { display: flex; align-items: baseline; gap: 3px; font-size: 16px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.fh-cell b i { font-style: normal; font-size: 9px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
+.fh-wings { min-width: 106px; }
+.fh-wings[data-lift="low"] small { color: var(--warm); }
+.fh-wings[data-lift="stall"] small { color: #ff8f7a; }
+.fh-meter {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: rgba(168, 214, 206, .14);
+  overflow: hidden;
+}
+.fh-meter span {
+  display: block;
+  height: 100%;
+  width: 50%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #6fbf95, #c2efcb);
+  transition: width .16s linear, background .2s;
+}
+.fh-wings[data-lift="low"] .fh-meter span { background: linear-gradient(90deg, #c79755, #f4ce9b); }
+.fh-wings[data-lift="stall"] .fh-meter span { background: linear-gradient(90deg, #c65446, #ff9b86); }
+
+.flight-help {
+  position: absolute;
+  top: 136px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  max-width: min(820px, calc(100vw - 44px));
+  padding: 6px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: linear-gradient(165deg, rgba(15, 28, 38, .78), rgba(7, 15, 22, .82));
+  color: #c9dad4;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  z-index: 2;
+}
+body.bird-mode .flight-help { display: flex; }
+body.bird-mode .flight-help.hide { display: none !important; }
+.flight-help b { color: var(--text); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; font-size: 10px; }
+.flight-help kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border-radius: 5px;
+  border: 1px solid rgba(168, 214, 206, .26);
+  background: rgba(9, 18, 25, .85);
+  color: var(--accent);
+  font: 600 10px/1.4 inherit;
+  text-align: center;
+}
+
+.stall-banner {
+  position: absolute;
+  top: 174px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 143, 122, .62);
+  background: linear-gradient(180deg, rgba(55, 24, 22, .94), rgba(27, 14, 15, .95));
+  color: #ffe1d9;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .42), 0 0 26px rgba(255, 120, 96, .16);
+  pointer-events: none;
+  z-index: 4;
+  animation: lp-stall-pulse 1.05s ease-in-out infinite;
+}
+.stall-banner .icon { width: 22px; height: 22px; color: #ff9b86; fill: currentColor; stroke: none; }
+.stall-banner b { display: block; font-size: 13px; letter-spacing: .02em; }
+.stall-banner span { display: block; margin-top: 2px; font-size: 11px; color: #e3bab0; }
+@keyframes lp-stall-pulse {
+  0%, 100% { box-shadow: 0 12px 32px rgba(0, 0, 0, .42), 0 0 16px rgba(255, 120, 96, .12); }
+  50% { box-shadow: 0 12px 32px rgba(0, 0, 0, .42), 0 0 30px rgba(255, 120, 96, .34); }
+}
+
+.bird-pad { grid-template-columns: repeat(3, 46px); }
+.bird-pad button { flex-direction: column; gap: 0; min-height: 36px; padding: 5px 2px; font-size: 11px; line-height: 1.05; }
+.bird-pad button small { font-size: 7.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+.bird-pad button:active { background: linear-gradient(180deg, #c2efcb, #9eddb0); color: #10241a; }
+.bird-pad button:active small { color: #1e4430; }
+@media (prefers-reduced-motion: reduce) {
+  .stall-banner { animation: none; }
+}
+
 @media (max-width: 760px) {
   header { top: 10px; left: 12px; right: 12px; flex-direction: column; align-items: flex-start; gap: 8px; }
   .brand h1 { font-size: 12px; }
@@ -439,6 +576,27 @@ input[type=range]::-moz-range-thumb {
   }
   .move-pad button { padding: 8px; touch-action: none; }
   .move-pad.hide { display: none !important; }
+  body.bird-mode .toast { top: 206px; }
+  .flight-hud {
+    top: 106px;
+    left: 12px;
+    right: 12px;
+    transform: none;
+    padding: 6px 2px;
+    justify-content: space-between;
+  }
+  .fh-cell { padding: 0 7px; min-width: 0; flex: 1 1 0; }
+  .fh-cell small { font-size: 7.5px; letter-spacing: .08em; margin-bottom: 3px; }
+  .fh-cell b { font-size: 12px; gap: 2px; }
+  .fh-cell b i { font-size: 8px; }
+  .fh-wings { flex: 1.25 1 0; min-width: 0; }
+  .fh-meter { margin-top: 4px; height: 3px; }
+  body.bird-mode .flight-help { display: none !important; }
+  .stall-banner { top: 154px; max-width: calc(100vw - 24px); padding: 8px 12px; }
+  .stall-banner b { font-size: 12px; }
+  .stall-banner span { font-size: 10px; }
+  .bird-pad { bottom: 122px; right: 12px; grid-template-columns: repeat(3, 44px); gap: 4px; }
+  .bird-pad .move-pad, .bird-pad button { touch-action: none; }
 }
 
 @media (max-height: 660px) {
@@ -489,6 +647,9 @@ input[type=range]::-moz-range-thumb {
   <symbol id="i-desert" viewBox="0 0 24 24"><circle cx="17" cy="7.4" r="3"/><path d="M2.8 19c3.1-4 6.2-4.8 9.2-1.7 2.1-3.4 5.6-3.2 9.2.7"/><path d="M3.2 20.6h17.6"/></symbol>
   <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8"/><path d="M12 5.4L10.1 7.3M12 5.4l1.9 1.9M12 18.6l-1.9-1.9M12 18.6l1.9-1.9M6.2 9.8l.3 2.6M6.2 9.8l2.6.4M17.8 14.2l-.3-2.6M17.8 14.2l-2.6-.4M6.2 14.2l2.2-1.5M17.8 9.8l-2.2 1.5"/></symbol>
 
+  <!-- bird mode -->
+  <symbol id="i-bird" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1.8 12.3c3.5.7 6.2 0 8.2-2 .8-.8 1.8-1.2 3-1.2.1.9.4 1.6.9 2.2 2.1-1.4 4.8-2 8.3-1.8-1.5 1.1-2.8 1.9-3.9 2.4.6.4 1.1.9 1.5 1.6-2.5-.3-4.6 0-6.2.8-2.5 1.2-5.8 1.1-9-.3 2-.4 3.3-1.1 3.9-2.2-1.9.5-4.1.6-6.7.5z"/></symbol>
+
   <!-- top actions and panel -->
   <symbol id="i-eye" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.3"/><ellipse cx="12" cy="12" rx="11" ry="3.5" transform="rotate(-22 12 12)"/></symbol>
   <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.6 8.4l-2.1 5.1-5.1 2.1 2.1-5.1 5.1-2.1z"/><circle cx="12" cy="12" r="0.9" fill="currentColor" stroke="none"/></symbol>
@@ -513,13 +674,14 @@ input[type=range]::-moz-range-thumb {
     <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-logo"></use></svg>
     <div>
       <h1>Living Planet</h1>
-      <div class="eyebrow">World forge · 0.4</div>
+      <div class="eyebrow">World forge · 0.5</div>
     </div>
   </div>
   <nav class="top-actions" aria-label="World controls">
     <button id="toggle-panel" class="panel-toggle" aria-label="Toggle tools panel"><svg class="icon" aria-hidden="true"><use href="#i-tools"></use></svg><span>Tools</span></button>
     <button id="orbit" class="active"><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>God view</span></button>
     <button id="survey"><svg class="icon" aria-hidden="true"><use href="#i-compass"></use></svg><span>Explore</span></button>
+    <button id="bird" class="bird-button" title="Fly as a bird — real lift, drag, flap thrust and stall"><svg class="icon" aria-hidden="true"><use href="#i-bird"></use></svg><span>Bird</span></button>
     <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg></button>
     <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"></use></svg></button>
     <button id="save"><svg class="icon" aria-hidden="true"><use href="#i-save"></use></svg><span>Save</span></button>
@@ -602,6 +764,22 @@ input[type=range]::-moz-range-thumb {
 <div id="crosshair" class="hide"></div>
 <div id="toast" role="status" class="toast"></div>
 
+<div id="flight-hud" class="flight-hud hide" aria-label="Flight instruments">
+  <div class="fh-cell"><small>Airspeed</small><b><span id="flight-speed">—</span><i>km/h</i></b></div>
+  <div class="fh-cell"><small>Above ground</small><b><span id="flight-alt">—</span><i>m</i></b></div>
+  <div class="fh-cell"><small>Climb</small><b><span id="flight-vario">—</span><i>m/s</i></b></div>
+  <div class="fh-cell"><small>Heading</small><b><span id="flight-heading">—</span><i>°</i></b></div>
+  <div class="fh-cell fh-wings" id="fh-wings" data-lift="good"><small id="flight-mode">Gliding</small><b><span id="flight-flap">0</span><i>% flap</i></b><div class="fh-meter" aria-hidden="true"><span id="flight-lift-bar"></span></div></div>
+</div>
+<div id="stall-banner" class="stall-banner hide" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-bird"></use></svg>
+  <div><b id="stall-title">Stall — losing lift</b><span id="stall-help">Flap (Space) or dive (S) to recover.</span></div>
+</div>
+<div id="flight-help" class="flight-help hide">
+  <b>How to fly</b>
+  <span><kbd>W</kbd> climb / <kbd>S</kbd> dive · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>Space</kbd> flap · <kbd>Shift</kbd> tuck · <kbd>X</kbd> air brake · <kbd>R</kbd> relaunch · <kbd>Esc</kbd> God view. Drag to steer, scroll to zoom the chase camera.</span>
+</div>
+
 <div class="bottom">
   <div class="status">
     <div class="stat"><small>Mode</small><b id="mode-stat">God</b></div>
@@ -618,6 +796,18 @@ input[type=range]::-moz-range-thumb {
   <span></span><button data-key="KeyW">↑</button><button data-key="KeyE">+</button>
   <button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button>
   <span></span><button data-key="KeyQ">−</button>
+</div>
+
+<div class="move-pad bird-pad hide" id="bird-pad" aria-label="Bird flight controls">
+  <button data-key="KeyW" title="Climb">▲<small>Climb</small></button>
+  <button data-key="Space" title="Flap wings">Flap</button>
+  <button data-key="KeyS" title="Dive">▼<small>Dive</small></button>
+  <button data-key="KeyA" title="Bank left">◀</button>
+  <button data-key="ShiftLeft" title="Tuck wings">Tuck</button>
+  <button data-key="KeyD" title="Bank right">▶</button>
+  <button data-key="KeyX" title="Air brake">Brake</button>
+  <button data-key="KeyR" title="Relaunch">Reset</button>
+  <span></span>
 </div>
 
 <div id="loading">
@@ -4611,11 +4801,1318 @@ exports.buildConiferGeometry = buildConiferGeometry;
 exports.getTreeAssets = getTreeAssets;
 
 });
+__define("bird-flight.mjs", function (exports, __require, __three) {
+// Pure, deterministic bird-flight physics for Living Planet (no Three.js, DOM or storage).
+//
+// A ~3.6 kg raptor is integrated in planet-centred SI units (metres, seconds, newtons):
+//   gravity  -> always toward the planet centre (9.81 m/s²)
+//   lift     -> ½ρV²·S·CL(α), perpendicular to velocity and rolled by bank
+//   drag     -> ½ρV²·S·(CD0 + k·CL² + stall drag), opposite velocity
+//   thrust   -> flapping thrust along velocity, fading toward top speed
+//   air      -> ρ = 1.225·exp(−elevationAboveSea / 8500)
+//
+// The player controls trim angle of attack (pitch), bank (roll), flapping, a low-drag
+// wing tuck and an air brake. Semi-implicit Euler subtsteps are capped at 1/120 s so the
+// result is stable and deterministic for the same dt/input/surface sequence.
+const { RADIUS } = __require("core.mjs");
+
+const BIRD_LIMITS = Object.freeze({
+  radius: RADIUS,
+  gravity: 9.81,
+  rho0: 1.225,
+  scaleHeight: 8500,
+  mass: 3.6,
+  wingArea: 0.62,
+  cl0: 0.06,
+  clAlpha: 4.2,
+  cd0: 0.032,
+  inducedK: 0.047,
+  glideGamma: -0.1,
+  pitchUpGamma: 0.24,
+  pitchDownGamma: 0.55,
+  flapClimbGamma: 0.1,
+  tuckGamma: -0.06,
+  brakeGamma: 0.025,
+  gammaTau: 0.42,
+  normalAccelLimit: 24,
+  maxLoadFactor: 3.5,
+  maxNegLoadFactor: 0.8,
+  alphaTrim: 0.075,
+  alphaStall: 0.235,
+  alphaNegStall: -0.22,
+  alphaSlack: 0.045,
+  stallSpan: 0.12,
+  stallDrop: 0.55,
+  stallDrag: 1.35,
+  maxThrust: 10.5,
+  thrustSpeed: 58,
+  flapLift: 0.12,
+  flapHz: 3.2,
+  maxBank: 1.0471975511965976,
+  rollRate: 2.8,
+  levelRate: 1.9,
+  pitchRate: 2.4,
+  tuckDrag: 0.55,
+  tuckArea: 0.88,
+  tuckThrust: 0.7,
+  brakeDrag: 2.8,
+  brakeArea: 1.08,
+  maxSpeed: 92,
+  maxElevation: 20000,
+  minClearance: 1.2,
+  crashImpact: 2.5,
+  defaultAltitude: 220,
+  defaultSpeed: 26,
+  maxSubstep: 1 / 120,
+  maxDt: 0.25
+});
+
+const TAU = Math.PI * 2;
+const RAD_TO_DEG = 180 / Math.PI;
+
+function clamp(value, lo, hi) {
+  return value < lo ? lo : value > hi ? hi : value;
+}
+
+const stepToward = (current, target, maxDelta) => {
+  const delta = target - current;
+  if (Math.abs(delta) <= maxDelta) return target;
+  return current + Math.sign(delta) * maxDelta;
+};
+
+function airDensity(elevationAboveSea) {
+  if (typeof elevationAboveSea !== 'number' || !Number.isFinite(elevationAboveSea)) {
+    throw new TypeError('elevationAboveSea must be a finite number');
+  }
+  return BIRD_LIMITS.rho0 * Math.exp(-Math.max(0, elevationAboveSea) / BIRD_LIMITS.scaleHeight);
+}
+
+// Aerodynamic coefficients for an angle of attack (radians). Positive alpha lifts toward
+// the bird's back, negative alpha pushes toward the belly. Past the critical angle lift
+// collapses smoothly and separated-flow drag grows; the pre-stall linear lift still drives
+// induced drag. Tuck reduces parasitic drag and wing area; brake multiplies drag and area.
+function aeroCoefficients(alpha, options = {}) {
+  if (typeof alpha !== 'number' || !Number.isFinite(alpha)) throw new TypeError('alpha must be a finite number');
+  const L = BIRD_LIMITS;
+  const read = (name) => {
+    const raw = options ? options[name] : 0;
+    if (raw === undefined) return 0;
+    if (typeof raw === 'boolean') return raw ? 1 : 0;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new TypeError(`aero option ${name} must be finite`);
+    return clamp(raw, 0, 1);
+  };
+  const tuck = read('tuck');
+  const brake = read('brake');
+  const stallPos = alpha > L.alphaStall ? clamp((alpha - L.alphaStall) / L.stallSpan, 0, 1) : 0;
+  const stallNeg = alpha < L.alphaNegStall ? clamp((L.alphaNegStall - alpha) / L.stallSpan, 0, 1) : 0;
+  const stall = Math.max(stallPos, stallNeg);
+  const clLinear = L.cl0 + L.clAlpha * alpha;
+  const cl = clLinear * (1 - L.stallDrop * stall);
+  const cdInduced = L.inducedK * clLinear * clLinear;
+  const cdStall = L.stallDrag * stall * stall;
+  const dragScale = (1 - (1 - L.tuckDrag) * tuck) * (1 + (L.brakeDrag - 1) * brake);
+  const areaScale = (1 - (1 - L.tuckArea) * tuck) * (1 + (L.brakeArea - 1) * brake);
+  const cd0 = L.cd0 * dragScale;
+  return { cl, cd: cd0 + cdInduced + cdStall, cd0, cdInduced, cdStall, stall, areaScale, dragScale };
+}
+
+function readVector(value, label, fallback = null) {
+  if (value === undefined || value === null) {
+    if (fallback) return { ...fallback };
+    throw new TypeError(`${label} must be a [x, y, z] vector`);
+  }
+  if (!Array.isArray(value) || value.length !== 3) throw new TypeError(`${label} must be a [x, y, z] vector`);
+  const [x, y, z] = value;
+  if (![x, y, z].every(Number.isFinite)) throw new TypeError(`${label} must contain finite numbers`);
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-9) throw new TypeError(`${label} must be non-zero`);
+  return { x: x / length, y: y / length, z: z / length };
+}
+
+function defaultTangent(dir) {
+  // Eastward tangent (x = +1 on the equator at +Z); deterministic at every direction.
+  const ref = Math.abs(dir.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  let x = ref.y * dir.z - ref.z * dir.y;
+  let y = ref.z * dir.x - ref.x * dir.z;
+  let z = ref.x * dir.y - ref.y * dir.x;
+  const l = Math.hypot(x, y, z);
+  return { x: x / l, y: y / l, z: z / l };
+}
+
+function tangentForward(dir, raw) {
+  if (raw === undefined || raw === null) return defaultTangent(dir);
+  const f = readVector(raw, 'forward');
+  const d = f.x * dir.x + f.y * dir.y + f.z * dir.z;
+  let x = f.x - dir.x * d, y = f.y - dir.y * d, z = f.z - dir.z * d;
+  const l = Math.hypot(x, y, z);
+  if (l < 1e-6) return defaultTangent(dir);
+  return { x: x / l, y: y / l, z: z / l };
+}
+
+function readSurfaceFunction(environment, allowFunction = true) {
+  if (allowFunction && typeof environment === 'function') return environment;
+  if (!environment || typeof environment !== 'object') {
+    throw new TypeError('environment with a surface(direction) function is required');
+  }
+  if (typeof environment.surface !== 'function') throw new TypeError('environment.surface must be a function');
+  return environment.surface;
+}
+
+function surfaceValue(surfaceFn, dirArray) {
+  const raw = surfaceFn(dirArray);
+  const value = typeof raw === 'number' ? raw : raw && typeof raw === 'object' ? raw.surface : NaN;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new TypeError('surface(direction) must return a finite elevation number');
+  }
+  return value;
+}
+
+function parseInput(input) {
+  if (input === undefined || input === null) input = {};
+  if (typeof input !== 'object') throw new TypeError('input must be an object');
+  const num = (name, lo, hi) => {
+    const raw = input[name];
+    if (raw === undefined) return 0;
+    if (typeof raw === 'boolean') return raw ? 1 : 0;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+      throw new TypeError(`input.${name} must be a finite number`);
+    }
+    return clamp(raw, lo, hi);
+  };
+  return {
+    pitch: num('pitch', -1, 1),
+    bank: num('bank', -1, 1),
+    flap: num('flap', 0, 1),
+    tuck: num('tuck', 0, 1),
+    brake: num('brake', 0, 1)
+  };
+}
+
+function computeFrame(p, v, fallback) {
+  const r = Math.hypot(p.x, p.y, p.z);
+  const radial = { x: p.x / r, y: p.y / r, z: p.z / r };
+  const speed = Math.hypot(v.x, v.y, v.z);
+  let f;
+  if (speed > 1e-4) f = { x: v.x / speed, y: v.y / speed, z: v.z / speed };
+  else f = { x: fallback.x, y: fallback.y, z: fallback.z };
+  let dot = radial.x * f.x + radial.y * f.y + radial.z * f.z;
+  let ux = radial.x - f.x * dot, uy = radial.y - f.y * dot, uz = radial.z - f.z * dot;
+  let ul = Math.hypot(ux, uy, uz);
+  if (ul < 1e-4) {
+    const ref = Math.abs(f.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+    dot = ref.x * f.x + ref.y * f.y + ref.z * f.z;
+    ux = ref.x - f.x * dot; uy = ref.y - f.y * dot; uz = ref.z - f.z * dot;
+    ul = Math.hypot(ux, uy, uz) || 1;
+  }
+  const up0 = { x: ux / ul, y: uy / ul, z: uz / ul };
+  // right = forward × up0 (physical right; +X when facing +Z with up0=+Y? right = -X then)
+  let rx = f.y * up0.z - f.z * up0.y;
+  let ry = f.z * up0.x - f.x * up0.z;
+  let rz = f.x * up0.y - f.y * up0.x;
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  const right = { x: rx / rl, y: ry / rl, z: rz / rl };
+  return { r, radial, speed, f, up0, right };
+}
+
+// Stability-augmented bird trim. The pilot commands a flight-path angle with pitch
+// (glide by default, flap raises the trim slightly, climb/dive override it). A natural
+// lift-trim loop then chooses the angle of attack needed to track that path through the
+// real lift curve; when the required CL exceeds the wing's critical angle the wing stalls
+// and loses lift. Lift still obeys ½ρV²SCL, gravity still curves the path, and banked lift
+// still carries the 1/cosφ load factor (so hard turns cost induced drag and speed).
+function flightPathCommand(state, limits) {
+  const p = state.pitchInput;
+  const raw = limits.glideGamma
+    + (p >= 0 ? p * limits.pitchUpGamma : p * limits.pitchDownGamma)
+    + state.flapPower * limits.flapClimbGamma
+    + state.tuckPower * limits.tuckGamma
+    + state.brakePower * limits.brakeGamma;
+  return clamp(raw, -1.15, 0.75);
+}
+
+function loadModel(state, limits, seaLevel, speed, elevationAboveSea, frame) {
+  const rho = airDensity(elevationAboveSea);
+  const q = 0.5 * rho * speed * speed;
+  const weight = limits.mass * limits.gravity;
+  const gamma = Math.asin(clamp(frame.f.x * frame.radial.x + frame.f.y * frame.radial.y + frame.f.z * frame.radial.z, -1, 1));
+  const gammaCmd = flightPathCommand(state, limits);
+  const normalAccel = clamp(speed * (gammaCmd - gamma) / limits.gammaTau, -limits.normalAccelLimit, limits.normalAccelLimit);
+  const cosBank = Math.max(0.35, Math.cos(state.bank));
+  const liftRequest = limits.mass * (limits.gravity * Math.cos(gamma) + normalAccel) / cosBank;
+  const liftTarget = clamp(liftRequest, -limits.maxNegLoadFactor * weight, limits.maxLoadFactor * weight);
+
+  const areaProbe = aeroCoefficients(0, { tuck: state.tuckPower, brake: state.brakePower });
+  const areaScale = areaProbe.areaScale;
+  const flapFactor = 1 + limits.flapLift * state.flapPower;
+  const qSA = Math.max(1e-6, q * limits.wingArea * areaScale * flapFactor);
+  const clRequest = liftTarget / qSA;
+  // Solve the lift curve for the angle of attack that produces the requested CL, then
+  // bound it just past the critical angles so the stall branch collapses lift and adds drag.
+  const alphaRequest = (clRequest - limits.cl0) / limits.clAlpha;
+  const alpha = clamp(alphaRequest, limits.alphaNegStall - limits.alphaSlack, limits.alphaStall + limits.alphaSlack);
+  const coeff = aeroCoefficients(alpha, { tuck: state.tuckPower, brake: state.brakePower });
+  const lift = q * limits.wingArea * areaScale * coeff.cl * flapFactor;
+  let drag = q * limits.wingArea * areaScale * coeff.cd;
+  const soft = limits.maxSpeed * 0.9;
+  if (speed > soft) drag += 0.5 * rho * limits.wingArea * 0.8 * (speed - soft) * (speed - soft);
+  const thrust = limits.maxThrust * state.flapPower
+    * Math.max(0, 1 - (speed / limits.thrustSpeed) ** 2)
+    * (1 - (1 - limits.tuckThrust) * state.tuckPower)
+    * (1 - 0.2 * state.brakePower);
+  const clMax = limits.cl0 + limits.clAlpha * limits.alphaStall;
+  const stallSpeed = Math.sqrt((2 * weight) / Math.max(1e-9, rho * limits.wingArea * clMax));
+  return { alpha, coeff, rho, q, lift, drag, thrust, clMax, stallSpeed, gammaCmd };
+}
+
+function basisQuaternion(left, up, forward) {
+  // Rotation matrix columns: X = left, Y = dorsal up, Z = body forward (+Z asset convention).
+  const m00 = left.x, m01 = up.x, m02 = forward.x;
+  const m10 = left.y, m11 = up.y, m12 = forward.y;
+  const m20 = left.z, m21 = up.z, m22 = forward.z;
+  const trace = m00 + m11 + m22;
+  let x, y, z, w;
+  if (trace > 0) {
+    const s = Math.sqrt(trace + 1) * 2;
+    w = 0.25 * s; x = (m21 - m12) / s; y = (m02 - m20) / s; z = (m10 - m01) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
+    w = (m21 - m12) / s; x = 0.25 * s; y = (m01 + m10) / s; z = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
+    w = (m02 - m20) / s; x = (m01 + m10) / s; y = 0.25 * s; z = (m12 + m21) / s;
+  } else {
+    const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
+    w = (m10 - m01) / s; x = (m02 + m20) / s; y = (m12 + m21) / s; z = 0.25 * s;
+  }
+  const n = Math.hypot(x, y, z, w) || 1;
+  return [x / n, y / n, z / n, w / n];
+}
+
+function orientationFor(frame, alpha, bank) {
+  const { f, up0, right } = frame;
+  // Visual body pitch: nose sits a little above the flight path at positive AoA.
+  const av = clamp(alpha * 0.8, -0.38, 0.38);
+  const ca = Math.cos(av), sa = Math.sin(av);
+  const bodyF = { x: f.x * ca + up0.x * sa, y: f.y * ca + up0.y * sa, z: f.z * ca + up0.z * sa };
+  const bodyUp0 = { x: up0.x * ca - f.x * sa, y: up0.y * ca - f.y * sa, z: up0.z * ca - f.z * sa };
+  const cb = Math.cos(bank), sb = Math.sin(bank);
+  // Bank right (+) tilts the back toward the bird's physical right.
+  const bodyUp = {
+    x: bodyUp0.x * cb + right.x * sb,
+    y: bodyUp0.y * cb + right.y * sb,
+    z: bodyUp0.z * cb + right.z * sb
+  };
+  let lx = bodyUp.y * bodyF.z - bodyUp.z * bodyF.y;
+  let ly = bodyUp.z * bodyF.x - bodyUp.x * bodyF.z;
+  let lz = bodyUp.x * bodyF.y - bodyUp.y * bodyF.x;
+  const ll = Math.hypot(lx, ly, lz) || 1;
+  const left = { x: lx / ll, y: ly / ll, z: lz / ll };
+  // Re-orthogonalise dorsal up = forward × left.
+  const up = {
+    x: bodyF.y * left.z - bodyF.z * left.y,
+    y: bodyF.z * left.x - bodyF.x * left.z,
+    z: bodyF.x * left.y - bodyF.y * left.x
+  };
+  return {
+    left: [left.x, left.y, left.z],
+    up: [up.x, up.y, up.z],
+    forward: [bodyF.x, bodyF.y, bodyF.z],
+    quaternion: basisQuaternion(left, up, bodyF),
+    flightForward: [f.x, f.y, f.z],
+    radialUp: [frame.radial.x, frame.radial.y, frame.radial.z]
+  };
+}
+
+function headingDegrees(f, radial) {
+  // Global +Y is the north pole. At the exact poles fall back to 0°.
+  const d = radial.y;
+  let nx = -radial.x * d, ny = 1 - radial.y * d, nz = -radial.z * d;
+  const nl = Math.hypot(nx, ny, nz);
+  if (nl < 1e-6) return 0;
+  nx /= nl; ny /= nl; nz /= nl;
+  const ex = ny * radial.z - nz * radial.y;
+  const ey = nz * radial.x - nx * radial.z;
+  const ez = nx * radial.y - ny * radial.x;
+  const north = f.x * nx + f.y * ny + f.z * nz;
+  const east = f.x * ex + f.y * ey + f.z * ez;
+  let deg = Math.atan2(east, north) * RAD_TO_DEG;
+  deg %= 360;
+  if (deg < 0) deg += 360;
+  return deg;
+}
+
+function buildTelemetry(state, limits, seaLevel) {
+  const frame = computeFrame(state.p, state.v, state.fallback);
+  const { r, radial, speed } = frame;
+  const elevationAboveSea = r - RADIUS - seaLevel;
+  const loads = loadModel(state, limits, seaLevel, speed, elevationAboveSea, frame);
+  const alpha = loads.alpha;
+  const orientation = orientationFor(frame, alpha, state.bank);
+  const altitude = r - (RADIUS + state.surfaceElev);
+  const verticalSpeed = state.v.x * radial.x + state.v.y * radial.y + state.v.z * radial.z;
+  const flightPathAngle = Math.asin(clamp(frame.f.x * radial.x + frame.f.y * radial.y + frame.f.z * radial.z, -1, 1));
+  const weight = limits.mass * limits.gravity;
+  const stalled = loads.coeff.stall > 0.02 || speed < loads.stallSpeed * 1.02;
+  const heading = headingDegrees(frame.f, radial);
+  return {
+    time: state.time,
+    position: [state.p.x, state.p.y, state.p.z],
+    velocity: [state.v.x, state.v.y, state.v.z],
+    speed,
+    verticalSpeed,
+    altitude,
+    elevation: r - RADIUS,
+    radius: r,
+    surfaceElevation: state.surfaceElev,
+    seaLevel,
+    airDensity: loads.rho,
+    densityAltitude: Math.max(0, elevationAboveSea),
+    angleOfAttack: alpha,
+    bank: state.bank,
+    bankDeg: state.bank * RAD_TO_DEG,
+    headingDeg: heading,
+    flightPathAngle,
+    flightPathDeg: flightPathAngle * RAD_TO_DEG,
+    commandedFlightPathDeg: loads.gammaCmd * RAD_TO_DEG,
+    pitchInput: state.pitchInput,
+    lift: loads.lift,
+    drag: loads.drag,
+    thrust: loads.thrust,
+    loadFactor: loads.lift / weight,
+    glideRatio: loads.drag > 1e-9 ? loads.lift / loads.drag : 0,
+    stallSeverity: loads.coeff.stall,
+    stallSpeed: loads.stallSpeed,
+    stalled,
+    grounded: state.grounded,
+    crashed: state.crashed,
+    impactSpeed: state.impactSpeed,
+    contactCount: state.contactCount,
+    flapPower: state.flapPower,
+    flapPhase: state.flapPhase,
+    tuckPower: state.tuckPower,
+    brakePower: state.brakePower,
+    controls: { ...state.lastInput },
+    energy: 0.5 * limits.mass * speed * speed + limits.mass * limits.gravity * Math.max(0, r - RADIUS),
+    orientation
+  };
+}
+
+class BirdFlight {
+  constructor(options = {}) {
+    if (!options || typeof options !== 'object') throw new TypeError('options must be an object');
+    this.limits = BIRD_LIMITS;
+    this._seaLevel = 0;
+    this.state = null;
+    this.reset(options);
+  }
+
+  reset(options = {}) {
+    if (!options || typeof options !== 'object') throw new TypeError('reset options must be an object');
+    const L = this.limits;
+    const dir = readVector(options.direction === undefined ? [0, 0, 1] : options.direction, 'direction');
+    const forward = tangentForward(dir, options.forward);
+    const altitude = options.altitude === undefined ? L.defaultAltitude : Number(options.altitude);
+    const speed = options.speed === undefined ? L.defaultSpeed : Number(options.speed);
+    if (!Number.isFinite(altitude) || altitude < 0) throw new RangeError('altitude must be a non-negative finite number');
+    if (!Number.isFinite(speed) || speed < 0) throw new RangeError('speed must be a non-negative finite number');
+    const seaLevel = options.seaLevel === undefined ? 0 : Number(options.seaLevel);
+    if (!Number.isFinite(seaLevel)) throw new TypeError('seaLevel must be finite');
+    let surfaceElev = 0;
+    const surfaceFn = options.surface === undefined ? null : readSurfaceFunction(options.surface, true);
+    if (surfaceFn) surfaceElev = surfaceValue(surfaceFn, [dir.x, dir.y, dir.z]);
+    const radius = RADIUS + surfaceElev + altitude;
+    this._seaLevel = seaLevel;
+    this.state = {
+      p: { x: dir.x * radius, y: dir.y * radius, z: dir.z * radius },
+      v: { x: forward.x * speed, y: forward.y * speed, z: forward.z * speed },
+      fallback: { x: forward.x, y: forward.y, z: forward.z },
+      bank: 0,
+      pitchInput: 0,
+      flapPower: 0,
+      tuckPower: 0,
+      brakePower: 0,
+      flapPhase: 0,
+      time: 0,
+      surfaceElev,
+      grounded: false,
+      crashed: false,
+      impactSpeed: 0,
+      contactCount: 0,
+      lastInput: { pitch: 0, bank: 0, flap: 0, tuck: 0, brake: 0 }
+    };
+    return this;
+  }
+
+  // Integrate one frame. Input/environment are never mutated; if validation or the surface
+  // callback fails, the previous state is left untouched.
+  step(dt, input = {}, environment) {
+    if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0) throw new RangeError('dt must be a non-negative finite number');
+    const L = this.limits;
+    const parsed = parseInput(input);
+    const surfaceFn = readSurfaceFunction(environment);
+    let seaLevel = environment && typeof environment === 'object' && environment.seaLevel !== undefined
+      ? Number(environment.seaLevel)
+      : this._seaLevel;
+    if (!Number.isFinite(seaLevel)) throw new TypeError('environment.seaLevel must be finite');
+    if (dt === 0) return buildTelemetry(this.state, L, seaLevel);
+
+    const capped = Math.min(dt, L.maxDt);
+    const substeps = Math.max(1, Math.ceil(capped / L.maxSubstep));
+    const h = capped / substeps;
+
+    const prev = this.state;
+    const p = { ...prev.p };
+    const v = { ...prev.v };
+    let fallback = { ...prev.fallback };
+    let bank = prev.bank;
+    let pitchInput = prev.pitchInput;
+    let flapPower = prev.flapPower;
+    let tuckPower = prev.tuckPower;
+    let brakePower = prev.brakePower;
+    let flapPhase = prev.flapPhase;
+    // Scratch state for the load model (only smoothed controls and pitch input matter).
+    const scratch = { pitchInput, tuckPower, brakePower, flapPower, bank };
+
+    for (let i = 0; i < substeps; i++) {
+      const bankTarget = parsed.bank * L.maxBank;
+      const bankRate = parsed.bank === 0 ? L.levelRate : L.rollRate;
+      bank = stepToward(bank, bankTarget, bankRate * h);
+      pitchInput = stepToward(pitchInput, parsed.pitch, L.pitchRate * h);
+      flapPower = stepToward(flapPower, parsed.flap, 7 * h);
+      tuckPower = stepToward(tuckPower, parsed.tuck, 6 * h);
+      brakePower = stepToward(brakePower, parsed.brake, 6 * h);
+      flapPhase += h * TAU * L.flapHz * (0.15 + 0.85 * flapPower);
+
+      scratch.bank = bank;
+      scratch.pitchInput = pitchInput;
+      scratch.tuckPower = tuckPower;
+      scratch.brakePower = brakePower;
+      scratch.flapPower = flapPower;
+
+      const frame = computeFrame(p, v, fallback);
+      const { radial, speed, f, up0, right } = frame;
+      const altitudeAboveSea = frame.r - RADIUS - seaLevel;
+      const loads = loadModel(scratch, L, seaLevel, speed, altitudeAboveSea, frame);
+      const { lift, drag, thrust, coeff } = loads;
+
+      const cb = Math.cos(bank), sb = Math.sin(bank);
+      // Lift direction: perpendicular to velocity, rolled toward the bird's right wing.
+      const lx = up0.x * cb + right.x * sb;
+      const ly = up0.y * cb + right.y * sb;
+      const lz = up0.z * cb + right.z * sb;
+      // Gentle roll-induced side area: banked lift is the only lateral force (coordinated turn).
+      const invM = 1 / L.mass;
+      const dragThrust = (-drag + thrust) * invM;
+      const liftAccel = lift * invM;
+      const ax = -radial.x * L.gravity + lx * liftAccel + f.x * dragThrust;
+      const ay = -radial.y * L.gravity + ly * liftAccel + f.y * dragThrust;
+      const az = -radial.z * L.gravity + lz * liftAccel + f.z * dragThrust;
+      v.x += ax * h; v.y += ay * h; v.z += az * h;
+      p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+      if (speed > 0.1) fallback = { x: f.x, y: f.y, z: f.z };
+      // Keep coefficient referenced (avoids dead-code drift if force model is refactored).
+      void coeff;
+    }
+
+    // Soft ceiling.
+    let r = Math.hypot(p.x, p.y, p.z);
+    const maxRadius = RADIUS + seaLevel + L.maxElevation;
+    if (r > maxRadius) {
+      const k = maxRadius / r;
+      p.x *= k; p.y *= k; p.z *= k;
+      const ux = p.x / maxRadius, uy = p.y / maxRadius, uz = p.z / maxRadius;
+      const vr = v.x * ux + v.y * uy + v.z * uz;
+      if (vr > 0) { v.x -= ux * vr; v.y -= uy * vr; v.z -= uz * vr; }
+      r = maxRadius;
+    }
+
+    // Surface query happens once per public step, after integration. A failing callback
+    // throws before anything is committed, leaving the previous state intact.
+    const dirArray = [p.x / r, p.y / r, p.z / r];
+    const surfaceElev = surfaceValue(surfaceFn, dirArray);
+    let grounded = false;
+    let crashed = prev.crashed;
+    let impactSpeed = 0;
+    let contactCount = prev.contactCount;
+    const floorRadius = RADIUS + surfaceElev + L.minClearance;
+    if (r < floorRadius) {
+      const ux = p.x / r, uy = p.y / r, uz = p.z / r;
+      const vr = v.x * ux + v.y * uy + v.z * uz;
+      impactSpeed = Math.max(0, -vr);
+      p.x = ux * floorRadius; p.y = uy * floorRadius; p.z = uz * floorRadius;
+      // Cancel inward motion and scrub tangential speed against the ground.
+      const outRadial = Math.max(0, vr);
+      let tx = v.x - ux * vr, ty = v.y - uy * vr, tz = v.z - uz * vr;
+      v.x = tx * 0.25 + ux * outRadial;
+      v.y = ty * 0.25 + uy * outRadial;
+      v.z = tz * 0.25 + uz * outRadial;
+      grounded = true;
+      contactCount++;
+      if (impactSpeed > L.crashImpact) crashed = true;
+    }
+
+    const finalSpeed = Math.hypot(v.x, v.y, v.z);
+    if (finalSpeed > 0.1) fallback = { x: v.x / finalSpeed, y: v.y / finalSpeed, z: v.z / finalSpeed };
+
+    this._seaLevel = seaLevel;
+    this.state = {
+      p, v, fallback, bank, pitchInput, flapPower, tuckPower, brakePower, flapPhase,
+      time: prev.time + capped,
+      surfaceElev,
+      grounded,
+      crashed,
+      impactSpeed,
+      contactCount,
+      lastInput: parsed
+    };
+    return buildTelemetry(this.state, L, seaLevel);
+  }
+
+  telemetry() {
+    return buildTelemetry(this.state, this.limits, this._seaLevel);
+  }
+}
+
+function createBirdFlight(options) {
+  return new BirdFlight(options);
+}
+
+exports.BIRD_LIMITS = BIRD_LIMITS;
+exports.clamp = clamp;
+exports.airDensity = airDensity;
+exports.aeroCoefficients = aeroCoefficients;
+exports.BirdFlight = BirdFlight;
+exports.createBirdFlight = createBirdFlight;
+
+});
+__define("bird-assets.mjs", function (exports, __require, __three) {
+// Procedural Three.js raptor for Bird mode (v0.5.0). No models, textures or external assets.
+//
+// Local convention: +Z forward (beak), +Y dorsal up, +X the bird's left. Origin at the body
+// centre. Geometry is deterministic, non-indexed, vertex-coloured and cached; createBird()
+// builds a lightweight articulated rig (shoulder -> elbow, tail fan, head pivot) that
+// game.mjs poses from bird-flight telemetry each frame.
+const THREE = __three;
+
+const BIRD_GEOMETRY_BUDGET = 3000;
+
+const TAU = Math.PI * 2;
+
+// ---------------------------------------------------------------------------
+// colour helpers (sRGB bytes -> linear working space, matching tree-assets.mjs)
+
+const srgbToLinear = value => {
+  const n = value / 255;
+  return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+};
+const lin = (r, g, b) => [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)];
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (lo, hi, v) => {
+  const t = clamp01((v - lo) / (hi - lo));
+  return t * t * (3 - 2 * t);
+};
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const shade = (c, f) => [Math.min(1, c[0] * f), Math.min(1, c[1] * f), Math.min(1, c[2] * f)];
+
+const COL = {
+  deep: lin(36, 28, 23),
+  umber: lin(74, 54, 37),
+  saddle: lin(116, 82, 49),
+  rust: lin(152, 100, 55),
+  golden: lin(190, 148, 88),
+  paleGold: lin(232, 208, 156),
+  cream: lin(244, 234, 214),
+  buff: lin(214, 193, 156),
+  primary: lin(36, 28, 23),
+  primaryEdge: lin(90, 72, 56),
+  beak: lin(238, 184, 62),
+  beakTip: lin(43, 33, 27),
+  foot: lin(214, 158, 52),
+  claw: lin(42, 34, 27),
+  eye: lin(10, 10, 11)
+};
+
+function hash01(x, y, z, seed) {
+  let h = Math.imul(Math.round(x * 1e4) | 0, 374761393)
+    ^ Math.imul(Math.round(y * 1e4) | 0, 668265263)
+    ^ Math.imul(Math.round(z * 1e4) | 0, 1274126177)
+    ^ Math.imul(seed | 0, 1597334677);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+const varying = (c, x, y, z, seed, amount = 0.07) => shade(c, 1 + (hash01(x, y, z, seed) - 0.5) * 2 * amount);
+
+// ---------------------------------------------------------------------------
+// triangle assembly
+
+function tri(parts, a, b, c, ca, cb, cc) {
+  parts.positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  parts.colors.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2]);
+}
+
+function mergeParts(parts, name) {
+  const positions = Float32Array.from(parts.positions);
+  const colors = Float32Array.from(parts.colors);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.name = name;
+  return geometry;
+}
+
+function mirrorPartsX(parts) {
+  const pos = parts.positions;
+  for (let i = 0; i < pos.length; i += 3) pos[i] = -pos[i];
+  return parts;
+}
+
+// ---------------------------------------------------------------------------
+// shape builders
+
+// Lofted tube along +Z from elliptical rings. Each ring: { z, cy, rx, ry }.
+function addLoft(parts, rings, sides, colorFn, phase = 0) {
+  const grid = rings.map((ring, ri) => {
+    const row = [];
+    for (let k = 0; k < sides; k++) {
+      const theta = phase + (k / sides) * TAU;
+      const x = Math.cos(theta) * ring.rx;
+      const y = (ring.cy || 0) + Math.sin(theta) * ring.ry;
+      const z = ring.z;
+      row.push({ p: [x, y, z], c: colorFn(x, y, z, ri, theta, ring), theta });
+    }
+    return row;
+  });
+  for (let ri = 0; ri < rings.length - 1; ri++) {
+    for (let k = 0; k < sides; k++) {
+      const a = grid[ri][k], b = grid[ri][(k + 1) % sides];
+      const c = grid[ri + 1][k], d = grid[ri + 1][(k + 1) % sides];
+      tri(parts, a.p, b.p, c.p, a.c, b.c, c.c);
+      tri(parts, b.p, d.p, c.p, b.c, d.c, c.c);
+    }
+  }
+  const first = rings[0], last = rings[rings.length - 1];
+  const rearCenter = [0, first.cy || 0, first.z];
+  const frontCenter = [0, last.cy || 0, last.z];
+  const rearColor = colorFn(0, first.cy || 0, first.z, 0, -Math.PI / 2, first);
+  const frontColor = colorFn(0, last.cy || 0, last.z, rings.length - 1, Math.PI / 2, last);
+  for (let k = 0; k < sides; k++) {
+    const a = grid[0][k], b = grid[0][(k + 1) % sides];
+    tri(parts, rearCenter, b.p, a.p, rearColor, b.c, a.c);
+    const c = grid[rings.length - 1][k], d = grid[rings.length - 1][(k + 1) % sides];
+    tri(parts, frontCenter, c.p, d.p, frontColor, c.c, d.c);
+  }
+}
+
+// Curved wing panel sheet: s in [0,1] runs outward along X, c in [0,1] from leading edge
+// (in front, +Z) to trailing edge. Triangles face +Y on the authored left wing.
+function addPanel(parts, { x0, x1, nx, zLe, zTe, yCamber, colorAt }) {
+  const chords = [0, 0.5, 1];
+  const grid = [];
+  for (let i = 0; i <= nx; i++) {
+    const s = i / nx;
+    const x = x0 + (x1 - x0) * s;
+    const row = [];
+    for (let j = 0; j < chords.length; j++) {
+      const c = chords[j];
+      const z = zLe(s) * (1 - c) + zTe(s) * c;
+      const y = yCamber(s, c);
+      row.push({ p: [x, y, z], c: colorAt(x, z, s, c) });
+    }
+    grid.push(row);
+  }
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < chords.length - 1; j++) {
+      const a = grid[i][j], b = grid[i + 1][j], c = grid[i][j + 1], d = grid[i + 1][j + 1];
+      tri(parts, a.p, b.p, c.p, a.c, b.c, c.c);
+      tri(parts, b.p, d.p, c.p, b.c, d.c, c.c);
+    }
+  }
+}
+
+// A layered feather: roof-like ridge in +Y with left/right vanes, tapering to a point.
+// colorAt(t, edge) returns linear RGB; edge 0 = left vane, 0.5 = rachis, 1 = right vane.
+function addFeather(parts, { root, dir, length, width, rise = 0.012, colorAt, seed = 1, bend = 0 }) {
+  const [dx, dy, dz] = dir;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  const ux = dx / dl, uy = dy / dl, uz = dz / dl;
+  // side = normalize(up x dir) so that dir x side points +Y.
+  let sx = uz, sz = -ux;
+  const sl = Math.hypot(sx, sz);
+  if (sl < 1e-5) { sx = 1; sz = 0; } else { sx /= sl; sz /= sl; }
+  const ts = [0, 0.28, 0.58, 0.82, 1];
+  const widths = [0.58, 1.0, 0.94, 0.70, 0.12];
+  const arches = [0.22, 1.0, 0.9, 0.6, 0.1];
+  const rows = [];
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i];
+    const cx = root[0] + ux * length * t + sx * bend * t * t;
+    const cy = root[1] + uy * length * t;
+    const cz = root[2] + uz * length * t + sz * bend * t * t;
+    const half = width * widths[i] * 0.5;
+    const ridge = rise * arches[i];
+    const jitter = 1 + (hash01(t, seed, half, seed * 3 + 5) - 0.5) * 0.10;
+    const base = colorAt(t, 0.5);
+    const cEdgeL = shade(colorAt(t, 0), 0.86);
+    const cEdgeR = shade(colorAt(t, 1), 0.86);
+    const cCenter = shade(base, 1.06 * jitter);
+    rows.push({
+      L: [cx - sx * half, cy, cz - sz * half],
+      C: [cx, cy + ridge, cz],
+      R: [cx + sx * half, cy, cz + sz * half],
+      cL: cEdgeL, cC: cCenter, cR: cEdgeR
+    });
+  }
+  for (let i = 0; i < rows.length - 1; i++) {
+    const a = rows[i], b = rows[i + 1];
+    tri(parts, a.L, b.L, b.C, a.cL, b.cL, b.cC);
+    tri(parts, a.L, b.C, a.C, a.cL, b.cC, a.cC);
+    tri(parts, a.C, b.R, b.C, a.cC, b.cR, b.cC);
+    tri(parts, a.C, a.R, b.R, a.cC, a.cR, b.cR);
+  }
+}
+
+// Faceted ellipsoid blob with a dark-to-light vertical gradient (20 triangles).
+function addBlob(parts, { center, radius, scale = [1, 1, 1], top, bottom, seed = 1, jitter = 0.1 }) {
+  const geometry = new THREE.IcosahedronGeometry(1, 0);
+  const pos = geometry.getAttribute('position');
+  const pts = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const k = 1 + (hash01(x, y, z, seed) - 0.5) * 2 * jitter;
+    const t = clamp01(y * 0.5 + 0.5);
+    pts.push({
+      p: [center[0] + x * radius * scale[0] * k, center[1] + y * radius * scale[1] * k, center[2] + z * radius * scale[2] * k],
+      c: shade(mix(bottom, top, smooth(0.15, 0.85, t)), 0.94 + hash01(x, y, z, seed + 3) * 0.12)
+    });
+  }
+  for (let i = 0; i < pts.length; i += 3) {
+    tri(parts, pts[i].p, pts[i + 1].p, pts[i + 2].p, pts[i].c, pts[i + 1].c, pts[i + 2].c);
+  }
+  geometry.dispose();
+}
+
+// Tapered 4-sided talon along an arbitrary direction.
+function addTalon(parts, { root, dir, length, radius, baseColor, tipColor, seed = 1 }) {
+  const [dx, dy, dz] = dir;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  const ux = dx / dl, uy = dy / dl, uz = dz / dl;
+  let sx = uz, sz = -ux;
+  const sl = Math.hypot(sx, sz);
+  if (sl < 1e-5) { sx = 1; sz = 0; } else { sx /= sl; sz /= sl; }
+  const nx = uy * sz, ny = uz * sx - ux * sz, nz = -uy * sx;
+  const rings = [
+    { t: 0, r: radius },
+    { t: 0.6, r: radius * 0.82 },
+    { t: 1, r: radius * 0.14 }
+  ];
+  const grid = rings.map((ring, ri) => {
+    const row = [];
+    const cx = root[0] + ux * length * ring.t;
+    const cy = root[1] + uy * length * ring.t;
+    const cz = root[2] + uz * length * ring.t;
+    const col = varying(mix(baseColor, tipColor, ri === 0 ? 0 : ri === 1 ? 0.3 : 1), cx, cy, cz, seed, 0.05);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * TAU + Math.PI / 4;
+      const ca = Math.cos(a) * ring.r, sa = Math.sin(a) * ring.r;
+      row.push({ p: [cx + sx * ca + nx * sa, cy + ny * sa, cz + sz * ca + nz * sa], c: col });
+    }
+    return row;
+  });
+  for (let ri = 0; ri < grid.length - 1; ri++) {
+    for (let k = 0; k < 4; k++) {
+      const a = grid[ri][k], b = grid[ri][(k + 1) % 4], c = grid[ri + 1][k], d = grid[ri + 1][(k + 1) % 4];
+      tri(parts, a.p, b.p, c.p, a.c, b.c, c.c);
+      tri(parts, b.p, d.p, c.p, b.c, d.c, c.c);
+    }
+  }
+  for (let k = 0; k < 4; k++) {
+    const a = grid[0][k], b = grid[0][(k + 1) % 4];
+    tri(parts, [root[0], root[1], root[2]], b.p, a.p, varying(baseColor, root[0], root[1], root[2], seed, 0.04), b.c, a.c);
+    const c = grid[2][k], d = grid[2][(k + 1) % 4];
+    const tipCenter = [root[0] + ux * length, root[1] + uy * length, root[2] + uz * length];
+    tri(parts, tipCenter, c.p, d.p, varying(tipColor, tipCenter[0], tipCenter[1], tipCenter[2], seed, 0.04), c.c, d.c);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// body, head, beak, eyes, feet and tail
+
+function bodyColor(x, y, z, ri, theta) {
+  const top = Math.sin(theta);
+  const belly = mix(COL.buff, COL.cream, 0.35 + 0.35 * Math.sin(theta + z * 5));
+  const back = mix(COL.umber, COL.saddle, 0.35 + 0.35 * clamp01((top - 0.1) / 0.9));
+  let c = mix(belly, back, smooth(0.1, 0.62, top));
+  if (top > -0.25 && top < 0.42) c = mix(c, COL.golden, 0.18);
+  if (z > 0.12 && top < 0.1) c = mix(c, COL.cream, 0.34);
+  if (hash01(x, y, z, 31) > 0.85) c = shade(c, 0.82);
+  return varying(c, x, y, z, 17, 0.06);
+}
+
+function buildBirdBodyGeometry() {
+  const parts = { positions: [], colors: [] };
+  const rings = [
+    { z: -0.30, cy: 0.004, rx: 0.048, ry: 0.046 },
+    { z: -0.23, cy: 0.004, rx: 0.088, ry: 0.082 },
+    { z: -0.13, cy: 0.008, rx: 0.120, ry: 0.116 },
+    { z: -0.01, cy: 0.012, rx: 0.137, ry: 0.130 },
+    { z: 0.10, cy: 0.018, rx: 0.129, ry: 0.126 },
+    { z: 0.18, cy: 0.028, rx: 0.103, ry: 0.106 },
+    { z: 0.235, cy: 0.044, rx: 0.076, ry: 0.082 },
+    { z: 0.268, cy: 0.056, rx: 0.060, ry: 0.066 }
+  ];
+  addLoft(parts, rings, 9, bodyColor, Math.PI / 9);
+  return mergeParts(parts, 'LivingPlanetBirdBody');
+}
+
+function headColor(x, y, z, ri, theta) {
+  const top = Math.sin(theta);
+  const crown = mix(COL.saddle, COL.umber, 0.25 + 0.3 * clamp01(top));
+  const cheek = mix(COL.golden, COL.cream, 0.58);
+  let c = mix(cheek, crown, smooth(-0.25, 0.5, top));
+  // Dark malar stripe sweeping back from below the eye, cream throat beneath.
+  if (top < 0.05 && top > -0.62) c = mix(c, COL.umber, 0.55);
+  if (z > 0.135) c = mix(c, COL.golden, 0.25);
+  return varying(c, x, y, z, 43, 0.06);
+}
+
+function buildBirdHeadGeometry() {
+  const parts = { positions: [], colors: [] };
+  const rings = [
+    { z: -0.020, cy: 0.002, rx: 0.055, ry: 0.056 },
+    { z: 0.030, cy: 0.010, rx: 0.074, ry: 0.076 },
+    { z: 0.085, cy: 0.018, rx: 0.074, ry: 0.074 },
+    { z: 0.135, cy: 0.018, rx: 0.056, ry: 0.057 },
+    { z: 0.170, cy: 0.013, rx: 0.034, ry: 0.038 }
+  ];
+  addLoft(parts, rings, 8, headColor, Math.PI / 8);
+  const hackle = (t, edge) => shade(mix(COL.saddle, COL.golden, 0.45 + 0.35 * t), edge === 0.5 ? 1.05 : 0.84);
+  const hackles = [
+    [-0.030, 0.026, -0.012, -0.3, 0.03],
+    [0.030, 0.026, -0.012, 0.3, 0.03],
+    [0.0, 0.044, -0.016, 0.0, 0.04],
+    [-0.040, 0.004, -0.010, -0.36, -0.12],
+    [0.040, 0.004, -0.010, 0.36, -0.12]
+  ];
+  hackles.forEach(([x, y, z, yaw, dy], i) => {
+    addFeather(parts, {
+      root: [x, y, z], dir: [Math.sin(yaw) * 0.5, dy, -1], length: 0.075, width: 0.032, rise: 0.009,
+      colorAt: hackle, seed: 300 + i
+    });
+  });
+  return mergeParts(parts, 'LivingPlanetBirdHead');
+}
+
+function buildBirdBeakGeometry() {
+  const parts = { positions: [], colors: [] };
+  const rings = [
+    { z: 0.145, cy: 0.012, rx: 0.044, ry: 0.038 },
+    { z: 0.188, cy: 0.006, rx: 0.036, ry: 0.034 },
+    { z: 0.228, cy: -0.005, rx: 0.026, ry: 0.028 },
+    { z: 0.256, cy: -0.024, rx: 0.016, ry: 0.019 },
+    { z: 0.268, cy: -0.050, rx: 0.007, ry: 0.008 },
+    { z: 0.262, cy: -0.068, rx: 0.003, ry: 0.003 }
+  ];
+  const beakColor = (x, y, z, ri) => {
+    const base = ri >= 3 ? mix(COL.beak, COL.beakTip, ri === 3 ? 0.5 : 1) : mix(COL.beak, COL.paleGold, 0.10);
+    return varying(base, x, y, z, 53, 0.05);
+  };
+  addLoft(parts, rings, 6, beakColor, Math.PI / 6);
+  return mergeParts(parts, 'LivingPlanetBirdBeak');
+}
+
+function buildBirdEyeGeometry() {
+  const parts = { positions: [], colors: [] };
+  addBlob(parts, { center: [0, 0, 0], radius: 0.018, scale: [1, 1, 1], top: COL.eye, bottom: COL.eye, seed: 61, jitter: 0.02 });
+  return mergeParts(parts, 'LivingPlanetBirdEye');
+}
+
+function buildBirdFeetGeometry() {
+  const parts = { positions: [], colors: [] };
+  for (const side of [-1, 1]) {
+    const hx = side * 0.058, hy = -0.092, hz = -0.075;
+    addBlob(parts, {
+      center: [hx, hy, hz], radius: 0.036, scale: [0.85, 0.75, 1.35], top: COL.foot, bottom: COL.claw, seed: 70 + side, jitter: 0.12
+    });
+    const toes = [
+      { dir: [side * 0.20, -0.28, -1.0], len: 0.095 },
+      { dir: [side * 0.42, -0.22, -0.82], len: 0.082 },
+      { dir: [-side * 0.18, -0.24, -0.88], len: 0.082 }
+    ];
+    toes.forEach((toe, i) => {
+      addTalon(parts, {
+        root: [hx + side * 0.01, hy - 0.006, hz - 0.02], dir: toe.dir, length: toe.len, radius: 0.011,
+        baseColor: COL.foot, tipColor: COL.claw, seed: 80 + i + (side > 0 ? 10 : 0)
+      });
+    });
+  }
+  return mergeParts(parts, 'LivingPlanetBirdFeet');
+}
+
+function buildBirdTailGeometry() {
+  const parts = { positions: [], colors: [] };
+  addBlob(parts, {
+    center: [0, 0.002, -0.035], radius: 0.072, scale: [1.28, 0.34, 0.9], top: COL.saddle, bottom: COL.umber, seed: 91, jitter: 0.1
+  });
+  const tailColor = (t, edge) => {
+    let c;
+    if (t < 0.42) c = mix(COL.saddle, COL.rust, t / 0.42);
+    else if (t < 0.76) c = mix(COL.rust, COL.umber, (t - 0.42) / 0.34);
+    else c = mix(COL.deep, COL.paleGold, clamp01((t - 0.76) / 0.24) * 0.82);
+    return shade(c, edge === 0.5 ? 1.07 : 0.86);
+  };
+  const feathers = [-0.92, -0.62, -0.31, 0, 0.31, 0.62, 0.92];
+  feathers.forEach((angle, i) => {
+    const sn = Math.sin(angle), cs = Math.cos(angle);
+    addFeather(parts, {
+      root: [sn * 0.026, 0.0, -0.018], dir: [sn, -0.025, -cs],
+      length: 0.36 - Math.abs(angle) * 0.045, width: 0.062, rise: 0.011,
+      colorAt: tailColor, seed: 110 + i
+    });
+  });
+  const coverts = [-0.66, -0.33, 0, 0.33, 0.66];
+  coverts.forEach((angle, i) => {
+    const sn = Math.sin(angle), cs = Math.cos(angle);
+    addFeather(parts, {
+      root: [sn * 0.020, 0.022, -0.015], dir: [sn * 0.95, 0.02, -cs],
+      length: 0.145, width: 0.055, rise: 0.013,
+      colorAt: (t, edge) => shade(mix(COL.saddle, COL.golden, 0.25 + 0.45 * t), edge === 0.5 ? 1.08 : 0.85),
+      seed: 130 + i
+    });
+  });
+  return mergeParts(parts, 'LivingPlanetBirdTail');
+}
+
+// ---------------------------------------------------------------------------
+// wings: authored left (+X), mirrored exactly for the right (-X)
+
+const warmFeatherColor = seed => (t, edge) => {
+  // Golden-buff secondaries with a soft subterminal band and pale tip, darker at the base.
+  let c;
+  if (t < 0.42) c = mix(COL.saddle, COL.golden, 0.3 + 0.45 * (t / 0.42));
+  else if (t < 0.76) c = mix(COL.golden, COL.umber, (t - 0.42) / 0.34);
+  else c = mix(COL.umber, COL.paleGold, 0.55 * ((t - 0.76) / 0.24));
+  return shade(c, (edge === 0.5 ? 1.08 : 0.86) * (0.95 + hash01(t, edge, seed, seed) * 0.10));
+};
+const covertColor = seed => (t, edge) => {
+  const c = t < 0.55 ? mix(COL.paleGold, COL.golden, 0.25 + 0.6 * (t / 0.55)) : mix(COL.golden, COL.saddle, (t - 0.55) / 0.45);
+  return shade(c, (edge === 0.5 ? 1.07 : 0.86) * (0.94 + hash01(t, edge, seed, seed + 1) * 0.12));
+};
+const primaryColor = seed => (t, edge) => {
+  let c = t < 0.35 ? mix(COL.umber, COL.primary, t / 0.35) : mix(COL.primary, COL.deep, (t - 0.35) / 0.65);
+  c = mix(c, COL.primaryEdge, edge === 0.5 ? 0.22 : 0.07);
+  return shade(c, (edge === 0.5 ? 1.04 : 0.86) * (0.94 + hash01(t, edge, seed, seed + 2) * 0.12));
+};
+
+// Inner wing in shoulder-local coordinates (x 0..0.40, z chord +0.16..-0.25).
+function fillInnerWing(parts) {
+  addBlob(parts, {
+    center: [0.050, 0.004, 0.012], radius: 0.07, scale: [1.0, 0.42, 1.35],
+    top: COL.golden, bottom: COL.saddle, seed: 151, jitter: 0.1
+  });
+  addPanel(parts, {
+    x0: 0, x1: 0.40, nx: 4,
+    zLe: s => 0.158 - 0.048 * s,
+    zTe: s => -0.150 + 0.032 * s,
+    yCamber: (s, c) => 0.012 * Math.sin(Math.PI * clamp01(s)) + 0.014 * Math.sin(Math.PI * c) - 0.005 * s,
+    colorAt: (x, z, s, c) => {
+      const edge = smooth(0.0, 0.34, c);
+      const base = mix(COL.saddle, COL.golden, 0.28 + 0.34 * (1 - edge));
+      return varying(mix(base, COL.paleGold, 0.18 * (1 - s) * (1 - edge)), x, 0, z, 161, 0.06);
+    }
+  });
+  for (let i = 0; i < 7; i++) {
+    const f = i / 6;
+    const angle = 0.12 + f * 0.34;
+    addFeather(parts, {
+      root: [0.032 + f * 0.355, 0.012, -0.070 - 0.008 * f],
+      dir: [Math.sin(angle), -0.018, -Math.cos(angle)],
+      length: 0.19 + 0.05 * Math.sin(Math.PI * (0.16 + 0.68 * f)),
+      width: 0.058, rise: 0.014, colorAt: warmFeatherColor(170 + i), seed: 170 + i
+    });
+  }
+  for (let i = 0; i < 6; i++) {
+    const f = i / 5;
+    const angle = 0.10 + f * 0.24;
+    addFeather(parts, {
+      root: [0.032 + f * 0.33, 0.024, 0.004 - 0.018 * f],
+      dir: [Math.sin(angle) * 0.75, 0.015, -Math.cos(angle)],
+      length: 0.125, width: 0.052, rise: 0.010, colorAt: covertColor(190 + i), seed: 190 + i
+    });
+  }
+  for (let i = 0; i < 5; i++) {
+    const f = i / 4;
+    addFeather(parts, {
+      root: [0.030 + f * 0.285, 0.031, 0.100 - 0.040 * f],
+      dir: [0.74 + 0.16 * f, 0.03, -0.52 + 0.10 * f],
+      length: 0.086, width: 0.048, rise: 0.009, colorAt: covertColor(210 + i), seed: 210 + i
+    });
+  }
+}
+
+// Outer wing in elbow-local coordinates (x 0..0.56, chord +0.11..-0.25).
+function fillOuterWing(parts) {
+  addBlob(parts, {
+    center: [0.005, 0.002, -0.004], radius: 0.058, scale: [1.0, 0.44, 1.3],
+    top: COL.golden, bottom: COL.saddle, seed: 225, jitter: 0.1
+  });
+  addPanel(parts, {
+    x0: 0, x1: 0.32, nx: 4,
+    zLe: s => 0.110 - 0.064 * s,
+    zTe: s => -0.120 + 0.050 * s,
+    yCamber: (s, c) => 0.012 * Math.sin(Math.PI * clamp01(s)) + 0.012 * Math.sin(Math.PI * c) - 0.004 * s,
+    colorAt: (x, z, s, c) => {
+      const edge = smooth(0.0, 0.36, c);
+      const base = mix(COL.saddle, COL.golden, 0.2 + 0.3 * (1 - edge));
+      return varying(base, x, 0, z, 231, 0.06);
+    }
+  });
+  const primaries = [
+    { fx: 0.100, rz: -0.060, theta: 1.10, len: 0.215, w: 0.052 },
+    { fx: 0.160, rz: -0.050, theta: 0.92, len: 0.245, w: 0.052 },
+    { fx: 0.210, rz: -0.034, theta: 0.74, len: 0.268, w: 0.051 },
+    { fx: 0.255, rz: -0.018, theta: 0.57, len: 0.282, w: 0.049 },
+    { fx: 0.290, rz: 0.000, theta: 0.40, len: 0.274, w: 0.046 },
+    { fx: 0.316, rz: 0.022, theta: 0.22, len: 0.252, w: 0.042 }
+  ];
+  primaries.forEach((p, i) => {
+    addFeather(parts, {
+      root: [p.fx, 0.009, p.rz],
+      dir: [Math.cos(p.theta), -0.022, -Math.sin(p.theta)],
+      length: p.len, width: p.w, rise: 0.016 - i * 0.0012, colorAt: primaryColor(240 + i), seed: 240 + i
+    });
+  });
+  for (let i = 0; i < 5; i++) {
+    const f = i / 4;
+    const theta = 0.94 - f * 0.58;
+    addFeather(parts, {
+      root: [0.10 + f * 0.195, 0.024, 0.012 - f * 0.03],
+      dir: [Math.cos(theta), 0.02, -Math.sin(theta)],
+      length: 0.112, width: 0.046, rise: 0.011, colorAt: covertColor(260 + i), seed: 260 + i
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    addFeather(parts, {
+      root: [0.045 + i * 0.020, 0.023, 0.095 - i * 0.014],
+      dir: [0.86, 0.025, 0.40 - i * 0.08],
+      length: 0.082 - i * 0.008, width: 0.030, rise: 0.009, colorAt: primaryColor(280 + i), seed: 280 + i
+    });
+  }
+}
+
+function translatePartsX(parts, dx) {
+  const pos = parts.positions;
+  for (let i = 0; i < pos.length; i += 3) pos[i] += dx;
+  return parts;
+}
+
+function buildBirdWingInnerGeometry(side = 1) {
+  const parts = { positions: [], colors: [] };
+  fillInnerWing(parts);
+  if (side < 0) mirrorPartsX(parts);
+  return mergeParts(parts, side < 0 ? 'LivingPlanetBirdWingInnerR' : 'LivingPlanetBirdWingInnerL');
+}
+
+function buildBirdWingOuterGeometry(side = 1) {
+  const parts = { positions: [], colors: [] };
+  fillOuterWing(parts);
+  if (side < 0) mirrorPartsX(parts);
+  return mergeParts(parts, side < 0 ? 'LivingPlanetBirdWingOuterR' : 'LivingPlanetBirdWingOuterL');
+}
+
+function buildBirdWingGeometry(side = 1) {
+  const parts = { positions: [], colors: [] };
+  fillInnerWing(parts);
+  // Put outer-wing coordinates into the full wing's shoulder-local space.
+  const outer = { positions: [], colors: [] };
+  fillOuterWing(outer);
+  translatePartsX(outer, 0.40);
+  parts.positions.push(...outer.positions);
+  parts.colors.push(...outer.colors);
+  if (side < 0) mirrorPartsX(parts);
+  return mergeParts(parts, side < 0 ? 'LivingPlanetBirdWingR' : 'LivingPlanetBirdWingL');
+}
+
+// ---------------------------------------------------------------------------
+// cached assets
+
+let cachedAssets = null;
+
+function getBirdAssets() {
+  if (cachedAssets) return cachedAssets;
+  const featherMaterial = new THREE.MeshStandardMaterial({
+    name: 'LivingPlanetBirdFeathers',
+    vertexColors: true, roughness: 0.82, metalness: 0, flatShading: true, side: THREE.DoubleSide
+  });
+  const smoothMaterial = new THREE.MeshStandardMaterial({
+    name: 'LivingPlanetBirdKeratin',
+    vertexColors: true, roughness: 0.42, metalness: 0, flatShading: true, side: THREE.FrontSide
+  });
+  const eyeMaterial = new THREE.MeshStandardMaterial({
+    name: 'LivingPlanetBirdEye',
+    color: 0x060708, roughness: 0.14, metalness: 0, flatShading: false
+  });
+  const body = buildBirdBodyGeometry();
+  const head = buildBirdHeadGeometry();
+  const beak = buildBirdBeakGeometry();
+  const feet = buildBirdFeetGeometry();
+  const tail = buildBirdTailGeometry();
+  const wingL = buildBirdWingGeometry(1);
+  const wingR = buildBirdWingGeometry(-1);
+  const innerWingL = buildBirdWingInnerGeometry(1);
+  const innerWingR = buildBirdWingInnerGeometry(-1);
+  const outerWingL = buildBirdWingOuterGeometry(1);
+  const outerWingR = buildBirdWingOuterGeometry(-1);
+  const eye = buildBirdEyeGeometry();
+  const count = geo => geo.getAttribute('position').count / 3;
+  const triangleCount = count(body) + count(head) + count(beak) + count(feet) + count(tail)
+    + count(wingL) + count(wingR) + count(eye) * 2;
+  cachedAssets = {
+    body, head, beak, feet, tail, wingL, wingR, innerWingL, innerWingR, outerWingL, outerWingR, eye,
+    featherMaterial, smoothMaterial, eyeMaterial, triangleCount
+  };
+  return cachedAssets;
+}
+
+// ---------------------------------------------------------------------------
+// articulated rig
+
+const clampNum = (v, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
+
+function buildWing(side, innerGeo, outerGeo, material) {
+  const pivot = new THREE.Group();
+  pivot.name = side > 0 ? 'BirdWingLPivot' : 'BirdWingRPivot';
+  pivot.position.set(side * 0.105, 0.062, 0.035);
+  const inner = new THREE.Mesh(innerGeo, material);
+  inner.name = side > 0 ? 'BirdWingLInner' : 'BirdWingRInner';
+  pivot.add(inner);
+  const elbow = new THREE.Group();
+  elbow.name = side > 0 ? 'BirdElbowL' : 'BirdElbowR';
+  elbow.position.set(side * 0.40, 0, -0.005);
+  const outer = new THREE.Mesh(outerGeo, material);
+  outer.name = side > 0 ? 'BirdWingLOuter' : 'BirdWingROuter';
+  elbow.add(outer);
+  pivot.add(elbow);
+  return { side, pivot, elbow, inner, outer };
+}
+
+function createBird() {
+  const assets = getBirdAssets();
+  const root = new THREE.Group();
+  root.name = 'LivingPlanetBird';
+
+  const body = new THREE.Mesh(assets.body, assets.featherMaterial);
+  body.name = 'BirdBody';
+  root.add(body);
+
+  const headPivot = new THREE.Group();
+  headPivot.name = 'BirdHeadPivot';
+  headPivot.position.set(0, 0.062, 0.235);
+  const head = new THREE.Mesh(assets.head, assets.featherMaterial);
+  head.name = 'BirdHead';
+  const beak = new THREE.Mesh(assets.beak, assets.smoothMaterial);
+  beak.name = 'BirdBeak';
+  const eyeL = new THREE.Mesh(assets.eye, assets.eyeMaterial);
+  eyeL.name = 'BirdEyeL';
+  eyeL.position.set(0.056, 0.032, 0.118);
+  const eyeR = new THREE.Mesh(assets.eye, assets.eyeMaterial);
+  eyeR.name = 'BirdEyeR';
+  eyeR.position.set(-0.056, 0.032, 0.118);
+  headPivot.add(head, beak, eyeL, eyeR);
+  root.add(headPivot);
+
+  const feet = new THREE.Mesh(assets.feet, assets.smoothMaterial);
+  feet.name = 'BirdFeet';
+  root.add(feet);
+
+  const tailPivot = new THREE.Group();
+  tailPivot.name = 'BirdTailPivot';
+  tailPivot.position.set(0, 0.018, -0.235);
+  const tail = new THREE.Mesh(assets.tail, assets.featherMaterial);
+  tail.name = 'BirdTail';
+  tailPivot.add(tail);
+  root.add(tailPivot);
+
+  const wingL = buildWing(1, assets.innerWingL, assets.outerWingL, assets.featherMaterial);
+  const wingR = buildWing(-1, assets.innerWingR, assets.outerWingR, assets.featherMaterial);
+  root.add(wingL.pivot, wingR.pivot);
+
+  function updateWings(anim = {}) {
+    const a = anim || {};
+    const phase = Number.isFinite(a.phase) ? a.phase : 0;
+    const flapPower = clampNum(a.flapPower, 0, 1);
+    const tuck = clampNum(a.tuck, 0, 1);
+    const brake = clampNum(a.brake, 0, 1);
+    const bank = clampNum(a.bank, -1.4, 1.4);
+    const pitch = clampNum(a.pitch, -1, 1);
+
+    const s = Math.sin(phase);
+    const beat = (s >= 0 ? s * 0.62 : s * 0.38) * flapPower * (1 - 0.78 * tuck) * (1 - 0.25 * brake);
+    const glideDihedral = 0.10 * (1 - 0.55 * flapPower) * (1 - 0.88 * tuck) + brake * 0.14;
+    const elevation = glideDihedral + beat;
+    const lag = -0.28 * Math.cos(phase - 0.25) * flapPower * (1 - 0.7 * tuck) + brake * 0.10;
+    const sweep = 0.03 + 0.05 * flapPower + 1.08 * tuck;
+    const elbowSweep = sweep * 0.5 + 0.55 * tuck;
+
+    for (const wing of [wingL, wingR]) {
+      const side = wing.side;
+      wing.pivot.rotation.set(0, side * sweep, side * elevation);
+      wing.elbow.rotation.set(0, side * elbowSweep, side * (lag + tuck * 0.10));
+    }
+
+    const tailSpan = 1 + brake * 0.22 - tuck * 0.38;
+    tailPivot.scale.set(tailSpan, 1, 1 + brake * 0.08);
+    tailPivot.rotation.set(
+      -0.10 * pitch + 0.06 * tuck + 0.04 * brake,
+      -0.10 * bank + clampNum(a.tailYaw, -1, 1) * 0.25,
+      0
+    );
+    headPivot.rotation.set(-0.10 * pitch, -0.25 * bank + clampNum(a.headYaw, -1, 1) * 0.2, 0);
+    body.position.y = Math.sin(phase * 2) * 0.006 * flapPower * (1 - tuck);
+    return rig;
+  }
+
+  function dispose() {
+    if (root.parent) root.parent.remove(root);
+    root.visible = false;
+  }
+
+  const rig = {
+    root,
+    parts: { body, headPivot, head, beak, eyeL, eyeR, feet, tailPivot, tail, wingL, wingR },
+    triangleCount: assets.triangleCount,
+    update: updateWings,
+    updateWings,
+    dispose
+  };
+  updateWings({});
+  return rig;
+}
+
+exports.BIRD_GEOMETRY_BUDGET = BIRD_GEOMETRY_BUDGET;
+exports.buildBirdBodyGeometry = buildBirdBodyGeometry;
+exports.buildBirdHeadGeometry = buildBirdHeadGeometry;
+exports.buildBirdBeakGeometry = buildBirdBeakGeometry;
+exports.buildBirdEyeGeometry = buildBirdEyeGeometry;
+exports.buildBirdFeetGeometry = buildBirdFeetGeometry;
+exports.buildBirdTailGeometry = buildBirdTailGeometry;
+exports.buildBirdWingInnerGeometry = buildBirdWingInnerGeometry;
+exports.buildBirdWingOuterGeometry = buildBirdWingOuterGeometry;
+exports.buildBirdWingGeometry = buildBirdWingGeometry;
+exports.getBirdAssets = getBirdAssets;
+exports.createBird = createBird;
+
+});
 __define("game.mjs", function (exports, __require, __three) {
 const THREE = __three;
 const { RADIUS, STYLES, DEFAULT_SETTINGS, MAX_SEED, newWorld, generateWorld, compileWorld, field, makeStroke, validateWorld, faceDirection, faceUV, tileBounds, clamp, unit, dot, hash } = __require("world.mjs");
 const { TerrainManager } = __require("terrain.mjs");
 const { getTreeAssets } = __require("tree-assets.mjs");
+const { createBirdFlight } = __require("bird-flight.mjs");
+const { createBird } = __require("bird-assets.mjs");
 
 const $ = id => document.getElementById(id);
 const view = $('viewport');
@@ -4632,6 +6129,17 @@ const TREE_PATCH_LIMIT = 200;
 const TREE_REQUESTS_PER_UPDATE = 16;
 const TREE_UPDATE_MS = 140;
 const TREE_MAX_CLEARANCE = 1300;
+const BIRD_KEYS = new Set([
+  'KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Space', 'ShiftLeft', 'ShiftRight', 'KeyX', 'KeyB', 'KeyF'
+]);
+const BIRD_SPAWN_AGL = 170;
+const BIRD_CRUISE_SPEED = 26;
+const BIRD_CAM_BASE_FOV = 52;
+const BIRD_CAM_MIN = 2.6;
+const BIRD_CAM_MAX = 12;
+const BIRD_CAM_DEFAULT = 4.25;
+const BIRD_CAM_NEAR = 0.18;
 
 // ---------- saved world ----------
 
@@ -4806,6 +6314,64 @@ cursor.renderOrder = 5;
 cursor.visible = false;
 scene.add(cursor);
 
+// ---------- bird avatar, physics and chase camera state ----------
+
+const birdRig = createBird();
+birdRig.root.visible = false;
+scene.add(birdRig.root);
+
+function birdSurface(dir) {
+  return field(compiled, dir).surface;
+}
+
+// Reset the pure flight model into a safe glide. `spawnExtra` lifts the launch higher
+// when the surrounding ring of terrain is taller than the centre point.
+function resetBirdFlight({ dir, forward, spawnExtra = 0, speed = BIRD_CRUISE_SPEED }) {
+  birdFlight.reset({
+    direction: dir.toArray(),
+    forward: forward.toArray(),
+    altitude: BIRD_SPAWN_AGL + spawnExtra,
+    speed,
+    surface: birdSurface,
+    seaLevel: world.sea
+  });
+  birdTelemetry = birdFlight.step(0, {}, { surface: birdSurface, seaLevel: world.sea });
+  birdView.initialized = false;
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
+  birdView.failed = false;
+}
+
+const birdFlight = createBirdFlight({
+  direction: [0, 0, 1], forward: [1, 0, 0], altitude: BIRD_SPAWN_AGL, speed: BIRD_CRUISE_SPEED
+});
+let birdTelemetry = birdFlight.telemetry();
+const birdView = {
+  initialized: false,
+  mouseBank: 0,
+  mousePitch: 0,
+  camDistance: BIRD_CAM_DEFAULT,
+  camPos: new THREE.Vector3(),
+  camLook: new THREE.Vector3(),
+  camUp: new THREE.Vector3(),
+  camOffset: new THREE.Vector3(),
+  lookOffset: new THREE.Vector3(),
+  fov: BIRD_CAM_BASE_FOV,
+  roll: 0,
+  crashAt: 0,
+  failed: false
+};
+const birdScratch = {
+  pos: new THREE.Vector3(),
+  fwd: new THREE.Vector3(),
+  up0: new THREE.Vector3(),
+  right: new THREE.Vector3(),
+  camTarget: new THREE.Vector3(),
+  lookTarget: new THREE.Vector3(),
+  targetUp: new THREE.Vector3(),
+  bg: new THREE.Color()
+};
+
 // ---------- trees ----------
 
 function key(f, l, x, y) {
@@ -4938,6 +6504,13 @@ function treeRange(h) {
 }
 
 function treeFocusDirection() {
+  if (mode === 'bird') {
+    const dir = V(birdTelemetry.orientation.radialUp);
+    const f = V(birdTelemetry.orientation.flightForward);
+    const limit = treeRange(Math.max(0, birdTelemetry.altitude));
+    // Offset the focus a few hundred metres ahead along the sphere (radians, not metres).
+    return dir.addScaledVector(f, Math.min(limit * 0.45, 520) / RADIUS).normalize();
+  }
   if (mode !== 'survey') return worldEye.clone().normalize();
   const down = -forward.dot(normal);
   if (down > 0.08) {
@@ -4958,10 +6531,11 @@ function updateTrees(now) {
   lastTrees = now;
   treeCount = 0;
 
-  const camDir = worldEye.clone().normalize();
-  const h = mode === 'survey'
-    ? surveyHeight
-    : orbitAlt - field(compiled, camDir.toArray()).surface;
+  const h = mode === 'bird'
+    ? Math.max(0, birdTelemetry.altitude)
+    : mode === 'survey'
+      ? surveyHeight
+      : orbitAlt - field(compiled, worldEye.clone().normalize().toArray()).surface;
   if (h > TREE_MAX_CLEARANCE) {
     vegetation.visible = false;
     return;
@@ -5053,6 +6627,7 @@ function replaceWorld(next, { record = true, dirtyCaps = null } = {}) {
   clearTrees();
   treesPending = true;
   terrain.setWorld(compiled, { dirtyCaps });
+  if (mode === 'bird') setMode('orbit');
   syncUI();
   saveStatus = 'Unsaved changes';
 }
@@ -5287,44 +6862,345 @@ function basis(d) {
   return { e, n };
 }
 
+function syncModeButtons() {
+  $('orbit').classList.toggle('active', mode === 'orbit');
+  $('survey').classList.toggle('active', mode === 'survey');
+  $('bird').classList.toggle('active', mode === 'bird');
+}
+
+function clearBirdUi() {
+  birdRig.root.visible = false;
+  $('flight-hud').classList.add('hide');
+  $('flight-help').classList.add('hide');
+  $('stall-banner').classList.add('hide');
+  document.body.classList.remove('bird-mode');
+  if (camera.fov !== 49) {
+    camera.fov = 49;
+    camera.updateProjectionMatrix();
+  }
+}
+
+// Sample a small ring of terrain around a launch point so a ridge beside the bird can never
+// swallow the spawn. Returns the extra height (metres) needed above the centre surface.
+function safeSpawnInfo(dir, ground) {
+  const b = basis(dir);
+  const angle = 320 / RADIUS;
+  let maxH = ground;
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const d = dir.clone().multiplyScalar(Math.cos(angle))
+      .addScaledVector(b.e, Math.sin(angle) * Math.cos(a))
+      .addScaledVector(b.n, Math.sin(angle) * Math.sin(a))
+      .normalize();
+    maxH = Math.max(maxH, field(compiled, d.toArray()).surface);
+  }
+  return { extra: Math.max(0, maxH - ground), maxH };
+}
+
+function birdForwardTangent(dir) {
+  const f = V(birdTelemetry.orientation.flightForward);
+  f.addScaledVector(dir, -f.dot(dir));
+  if (f.lengthSq() < 1e-5) return basis(dir).e.clone();
+  return f.normalize();
+}
+
+function launchBird(dir, forward) {
+  const ground = field(compiled, dir.toArray()).surface;
+  const spawn = safeSpawnInfo(dir, ground);
+  resetBirdFlight({ dir, forward, spawnExtra: spawn.extra });
+  birdView.crashAt = 0;
+  birdView.camDistance = BIRD_CAM_DEFAULT;
+  birdView.fov = BIRD_CAM_BASE_FOV;
+  birdView.roll = 0;
+}
+
+function relaunchBird(manual = false) {
+  const dir = V(birdTelemetry.orientation.radialUp);
+  const fwd = birdForwardTangent(dir);
+  const ground = field(compiled, dir.toArray()).surface;
+  const spawn = safeSpawnInfo(dir, ground);
+  resetBirdFlight({ dir, forward: fwd, spawnExtra: spawn.extra });
+  birdView.crashAt = 0;
+  birdRig.root.visible = mode === 'bird';
+  if (mode === 'bird') updateFlightHud(0, true);
+  toast(manual ? 'Relaunched in a safe glide' : 'Back in the air — safe glide');
+}
+
+function enterBirdMode() {
+  let dir, fwd;
+  if (mode === 'survey') {
+    dir = normal.clone().normalize();
+    const b = basis(dir);
+    fwd = b.n.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(b.e, Math.sin(yaw)).normalize();
+  } else {
+    dir = orbitDirection();
+    fwd = basis(dir).n.clone();
+  }
+  launchBird(dir, fwd);
+  mode = 'bird';
+  keys.clear();
+  birdRig.root.visible = true;
+  cursor.visible = false;
+  $('panel').classList.add('survey-hidden');
+  $('panel').style.display = 'none';
+  $('move-pad').classList.add('hide');
+  $('bird-pad').classList.remove('hide');
+  $('crosshair').classList.add('hide');
+  $('flight-hud').classList.remove('hide');
+  $('flight-help').classList.remove('hide');
+  $('stall-banner').classList.add('hide');
+  $('toast').classList.remove('visible');
+  $('tip').textContent = 'W/S climb · dive   A/D bank   Space flap   Shift tuck   X air brake   R relaunch   Esc God view';
+  view.className = 'flight';
+  document.body.classList.add('bird-mode');
+  syncModeButtons();
+  updateFlightHud(0, true);
+  view.focus({ preventScroll: true });
+  updateTrees(-1e9);
+}
+
 function setMode(m, location = null) {
   if (m === mode && !location) return;
+  if (m === 'bird') {
+    if (gesture) {
+      gesture = null;
+      view.classList.remove('drag');
+    }
+    enterBirdMode();
+    return;
+  }
+  const wasBird = mode === 'bird';
   if (m === 'survey') {
-    normal.copy(location || orbitDirection()).normalize();
-    surveyHeight = 3200;
-    pitch = -.24;
-    yaw = .25;
+    if (wasBird) {
+      const dir = V(birdTelemetry.orientation.radialUp);
+      normal.copy(dir);
+      const b = basis(normal);
+      const f = V(birdTelemetry.orientation.flightForward);
+      yaw = Math.atan2(f.dot(b.e), f.dot(b.n));
+      pitch = -.2;
+      surveyHeight = clamp(birdTelemetry.altitude, 60, 3200);
+    } else {
+      normal.copy(location || orbitDirection()).normalize();
+      surveyHeight = 3200;
+      pitch = -.24;
+      yaw = .25;
+    }
     mode = 'survey';
+    clearBirdUi();
     $('panel').classList.add('survey-hidden');
     $('panel').style.display = 'none';
     $('move-pad').classList.remove('hide');
+    $('bird-pad').classList.add('hide');
     $('crosshair').classList.remove('hide');
     $('tip').textContent = 'WASD travel · Q/E altitude · Shift boost · drag to look · scroll to descend';
     view.className = 'survey';
   } else {
-    if (mode === 'survey') {
+    if (wasBird) {
+      const dir = V(birdTelemetry.orientation.radialUp);
+      orbitLat = Math.asin(clamp(dir.y, -1, 1));
+      orbitLon = Math.atan2(dir.x, dir.z);
+      const surf = field(compiled, dir.toArray()).surface;
+      const birdAgl = Math.max(600, birdTelemetry.altitude);
+      orbitAlt = clamp(Math.max(9000, surf + birdAgl + 12000), 9000, 510000);
+    } else if (mode === 'survey') {
       orbitLat = Math.asin(normal.y);
       orbitLon = Math.atan2(normal.x, normal.z);
       orbitAlt = Math.max(8000, surveyHeight + field(compiled, normal.toArray()).surface + 5000);
     }
     mode = 'orbit';
+    clearBirdUi();
     $('panel').style.display = '';
     $('panel').classList.remove('survey-hidden');
     $('move-pad').classList.add('hide');
+    $('bird-pad').classList.add('hide');
     $('crosshair').classList.add('hide');
     $('tip').textContent = 'Drag to paint · right-drag / Shift-drag to rotate · scroll to zoom · Alt-click to explore';
     view.className = rotateTool ? 'survey' : 'paint';
   }
   cursor.visible = false;
   keys.clear();
-  $('orbit').classList.toggle('active', mode === 'orbit');
-  $('survey').classList.toggle('active', mode === 'survey');
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
+  birdView.crashAt = 0;
+  syncModeButtons();
 }
 
 $('orbit').onclick = () => setMode('orbit');
 $('survey').onclick = () => setMode('survey');
+$('bird').onclick = () => setMode('bird');
+
+function readBirdInput() {
+  const up = keys.has('KeyW') || keys.has('ArrowUp');
+  const down = keys.has('KeyS') || keys.has('ArrowDown');
+  const left = keys.has('KeyA') || keys.has('ArrowLeft');
+  const right = keys.has('KeyD') || keys.has('ArrowRight');
+  return {
+    pitch: clamp((up ? 1 : 0) - (down ? 1 : 0) + birdView.mousePitch, -1, 1),
+    bank: clamp((right ? 1 : 0) - (left ? 1 : 0) + birdView.mouseBank, -1, 1),
+    flap: (keys.has('Space') || keys.has('KeyF')) ? 1 : 0,
+    tuck: (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 1 : 0,
+    brake: (keys.has('KeyX') || keys.has('KeyB')) ? 1 : 0
+  };
+}
+
+function handleBirdContact(t, now) {
+  const dir = V(t.position).normalize();
+  const sample = field(compiled, dir.toArray());
+  const water = sample.water !== undefined && sample.water > sample.h + 0.5;
+  birdView.crashAt = now + 1350;
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
+  toast(water ? 'Splash! Re-launching in a safe glide…' : t.impactSpeed > 8 ? 'Crash! Re-launching in a safe glide…' : 'Touchdown! Re-launching in a safe glide…');
+  updateFlightHud(0, true);
+}
+
+function updateBirdSimulation(dt, now) {
+  if (birdView.crashAt) {
+    if (now < birdView.crashAt) return;
+    relaunchBird(false);
+  }
+  if (birdView.failed) return;
+  const prevContacts = birdTelemetry.contactCount;
+  try {
+    const t = birdFlight.step(Math.max(0.001, dt), readBirdInput(), { surface: birdSurface, seaLevel: world.sea });
+    birdTelemetry = t;
+    if (t.grounded || t.contactCount > prevContacts) handleBirdContact(t, now);
+  } catch (err) {
+    // The physics module leaves its previous state intact on any failure; pause flight
+    // rather than throwing every animation frame, and let Esc / R recover cleanly.
+    birdView.failed = true;
+    toast('Flight paused — press R to relaunch or Esc for God view.');
+  }
+}
+
+function updateFlightHud(now, force = false) {
+  if (mode !== 'bird') return;
+  if (!force && now - lastFlightHud < 80) return;
+  lastFlightHud = now;
+  const t = birdTelemetry;
+  $('flight-speed').textContent = Math.round(t.speed * 3.6);
+  $('flight-alt').textContent = Math.max(0, Math.round(t.altitude));
+  $('flight-vario').textContent = (t.verticalSpeed >= 0 ? '+' : '') + t.verticalSpeed.toFixed(1);
+  $('flight-heading').textContent = String(Math.round(t.headingDeg) % 360).padStart(3, '0');
+  $('flight-flap').textContent = Math.round(t.flapPower * 100);
+  const grounded = t.grounded || !!birdView.crashAt;
+  let modeLabel = 'Gliding';
+  if (grounded) modeLabel = 'Impact';
+  else if (t.brakePower > 0.35) modeLabel = 'Air brake';
+  else if (t.tuckPower > 0.35) modeLabel = 'Tucked dive';
+  else if (t.flapPower > 0.25) modeLabel = 'Flapping';
+  else if (t.stalled) modeLabel = 'Stall';
+  $('flight-mode').textContent = modeLabel;
+  const liftTier = grounded || t.stalled ? 'stall' : t.loadFactor < 0.8 ? 'low' : 'good';
+  $('fh-wings').dataset.lift = liftTier;
+  $('flight-lift-bar').style.width = (clamp(t.loadFactor / 1.6, 0, 1) * 100).toFixed(0) + '%';
+  $('stall-banner').classList.toggle('hide', !(t.stalled && !grounded && !t.crashed));
+}
+
+function updateBirdRigPose(t) {
+  birdRig.root.visible = true;
+  birdRig.update({
+    phase: t.flapPhase,
+    flapPower: t.flapPower,
+    tuck: t.tuckPower,
+    brake: t.brakePower,
+    bank: t.bank,
+    pitch: t.pitchInput,
+    headYaw: t.controls.bank * 0.4,
+    tailYaw: -t.controls.bank * 0.25
+  });
+}
+
+function updateBirdCamera(dt) {
+  const t = birdTelemetry;
+  const pos = birdScratch.pos.fromArray(t.position);
+  const f = birdScratch.fwd.fromArray(t.orientation.flightForward).normalize();
+  const radial = new THREE.Vector3().fromArray(t.orientation.radialUp);
+  const up0 = radial.clone().addScaledVector(f, -radial.dot(f));
+  if (up0.lengthSq() < 1e-4) up0.fromArray(t.orientation.up);
+  up0.normalize();
+  const right = birdScratch.right.crossVectors(f, up0).normalize();
+
+  // Camera offsets are smoothed relative to the bird, so the chase distance never stretches
+  // with airspeed and the raptor stays large and centred in frame. Narrow/portrait viewports
+  // pull the camera back so the full wingspan stays on screen.
+  const aspectFit = clamp(1.65 / Math.max(0.4, camera.aspect), 1, 2.7);
+  const dist = birdView.camDistance * aspectFit * (1 + clamp((t.speed - 24) / 70, 0, 0.28));
+  const rise = dist * 0.30;
+  const side = -dist * 0.17;
+  const camTarget = birdScratch.camTarget.set(0, 0, 0)
+    .addScaledVector(f, -dist).addScaledVector(up0, rise).addScaledVector(right, side);
+  const lookTarget = birdScratch.lookTarget.set(0, 0, 0)
+    .addScaledVector(f, 1.9 + t.speed * 0.075).addScaledVector(up0, 0.62).addScaledVector(right, side * 0.55);
+  const roll = t.bank * 0.42;
+  const targetUp = birdScratch.targetUp.copy(up0).multiplyScalar(Math.cos(roll))
+    .addScaledVector(right, Math.sin(roll)).normalize();
+  const fovTarget = BIRD_CAM_BASE_FOV + clamp((t.speed - 18) * 0.45, 0, 16) + t.tuckPower * 3;
+
+  if (!birdView.initialized) {
+    birdView.camOffset.copy(camTarget);
+    birdView.lookOffset.copy(lookTarget);
+    birdView.camUp.copy(targetUp);
+    birdView.fov = fovTarget;
+    birdView.roll = roll;
+    birdView.initialized = true;
+  } else {
+    const sx = Math.max(0.001, dt);
+    birdView.camOffset.lerp(camTarget, 1 - Math.exp(-sx * 9));
+    birdView.lookOffset.lerp(lookTarget, 1 - Math.exp(-sx * 13));
+    birdView.camUp.lerp(targetUp, 1 - Math.exp(-sx * 7)).normalize();
+    birdView.fov += (fovTarget - birdView.fov) * (1 - Math.exp(-sx * 2.6));
+    birdView.roll += (roll - birdView.roll) * (1 - Math.exp(-sx * 6));
+  }
+  birdView.camPos.copy(pos).add(birdView.camOffset);
+  birdView.camLook.copy(pos).add(birdView.lookOffset);
+
+  // Keep the chase camera above the sampled ground/ocean.
+  const camDir = birdView.camPos.clone().normalize();
+  const camGround = field(compiled, camDir.toArray()).surface;
+  const minR = RADIUS + camGround + 1.8;
+  let camR = birdView.camPos.length();
+  if (camR < minR) {
+    birdView.camPos.copy(camDir).multiplyScalar(minR);
+    camR = minR;
+  }
+  worldEye.copy(birdView.camPos);
+  origin.copy(worldEye);
+  camera.position.set(0, 0, 0);
+  camera.up.copy(birdView.camUp);
+  camera.lookAt(forward.copy(birdView.camLook).sub(worldEye));
+  camera.near = BIRD_CAM_NEAR;
+  if (Math.abs(camera.fov - birdView.fov) > 1e-3) {
+    camera.fov = birdView.fov;
+    camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld(true);
+
+  // Pose the raptor relative to the floating origin (world-space physics minus camera origin).
+  updateBirdRigPose(t);
+  birdRig.root.position.copy(pos).sub(origin);
+  const q = t.orientation.quaternion;
+  birdRig.root.quaternion.set(q[0], q[1], q[2], q[3]);
+
+  atmosphere.position.copy(origin).negate();
+  const altitude = worldEye.length() - RADIUS;
+  const camAgl = Math.max(0, camR - (RADIUS + camGround));
+  const sky = clamp(1 - camAgl / 17000, 0, 1);
+  scene.background.set('#040911').lerp(skyColor, sky * 0.65);
+  stars.material.opacity = 0.85 * (1 - sky);
+  atmosphere.visible = altitude > RADIUS * 0.035;
+  for (const o of treeCache.values()) if (o.group) o.group.position.copy(o.t.center).sub(origin);
+}
 
 function updateCamera(dt) {
+  if (mode === 'bird') {
+    updateBirdCamera(dt);
+    return;
+  }
+  if (camera.fov !== 49) {
+    camera.fov = 49;
+    camera.updateProjectionMatrix();
+  }
   if (mode === 'orbit') {
     const d = orbitDirection();
     const min = Math.max(110, field(compiled, d.toArray()).surface + 45);
@@ -5497,7 +7373,11 @@ view.addEventListener('pointerdown', e => {
   }
 
   const paint = mode === 'orbit' && e.button === 0 && !e.shiftKey && !rotateTool;
-  gesture = { paint, x: e.clientX, y: e.clientY, dabs: [], pointer: e.pointerId };
+  gesture = { paint, x: e.clientX, y: e.clientY, dabs: [], pointer: e.pointerId, bird: mode === 'bird' };
+  if (mode === 'bird') {
+    birdView.mouseBank = 0;
+    birdView.mousePitch = 0;
+  }
   if (paint) {
     lastHit = getHit(e);
     addDab(lastHit);
@@ -5520,6 +7400,9 @@ view.addEventListener('pointermove', e => {
       if (mode === 'orbit') {
         orbitLon -= dx * .005;
         orbitLat = clamp(orbitLat + dy * .005, -Math.PI / 2 + .001, Math.PI / 2 - .001);
+      } else if (mode === 'bird') {
+        birdView.mouseBank = clamp(birdView.mouseBank + dx * .012, -1, 1);
+        birdView.mousePitch = clamp(birdView.mousePitch - dy * .012, -1, 1);
       } else {
         yaw -= dx * .004;
         pitch = clamp(pitch - dy * .004, -1.45, 1.45);
@@ -5540,6 +7423,10 @@ function endGesture(e, cancel = false) {
   const g = gesture;
   gesture = null;
   view.classList.remove('drag');
+  if (mode === 'bird') {
+    birdView.mouseBank = 0;
+    birdView.mousePitch = 0;
+  }
   if (!cancel && g.paint && g.dabs.length) {
     const next = { ...world, strokes: [...world.strokes, ...g.dabs] };
     const dirtyCaps = g.dabs.map(s => ({ d: s.d, r: s.r }));
@@ -5563,6 +7450,7 @@ view.addEventListener('pointerleave', () => {
 
 function zoom(factor) {
   if (mode === 'orbit') orbitAlt *= factor;
+  else if (mode === 'bird') birdView.camDistance = clamp(birdView.camDistance * factor, BIRD_CAM_MIN, BIRD_CAM_MAX);
   else surveyHeight = clamp(surveyHeight * factor, 3, 60000);
   lastHit = null;
   cursor.visible = false;
@@ -5585,28 +7473,59 @@ window.addEventListener('keydown', e => {
     else undoWorld();
     return;
   }
+  if (mode === 'bird' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      setMode('orbit');
+      toast('Back in God view');
+      return;
+    }
+    if (e.code === 'KeyR') {
+      e.preventDefault();
+      if (!e.repeat) relaunchBird(true);
+      return;
+    }
+    if (BIRD_KEYS.has(e.code)) {
+      keys.add(e.code);
+      e.preventDefault();
+      return;
+    }
+  }
   if (mode === 'survey' && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
     keys.add(e.code);
     e.preventDefault();
   }
 });
 window.addEventListener('keyup', e => keys.delete(e.code));
-window.addEventListener('blur', () => {
+function releaseHeldInputs() {
   keys.clear();
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
   if (gesture) {
     gesture = null;
     view.classList.remove('drag');
   }
+}
+window.addEventListener('blur', releaseHeldInputs);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseHeldInputs();
 });
 
-for (const b of $('move-pad').querySelectorAll('button')) {
+for (const b of document.querySelectorAll('.move-pad button')) {
   b.addEventListener('pointerdown', e => {
     try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    if (b.dataset.key === 'KeyR') {
+      if (mode === 'bird') relaunchBird(true);
+      e.preventDefault();
+      return;
+    }
     keys.add(b.dataset.key);
     e.preventDefault();
   });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    b.addEventListener(ev, () => keys.delete(b.dataset.key));
+    b.addEventListener(ev, () => {
+      if (b.dataset.key !== 'KeyR') keys.delete(b.dataset.key);
+    });
   }
 }
 
@@ -5621,6 +7540,7 @@ window.addEventListener('resize', resize);
 
 let prev = performance.now();
 let lastHUD = 0;
+let lastFlightHud = 0;
 let frameMs = 1000 / 60;
 let frame = 0;
 let booted = false;
@@ -5635,9 +7555,17 @@ function tick(now) {
   const fps = 1000 / frameMs;
   frame++;
 
-  updateCamera(dt);
-  terrain.update(worldEye, mode, origin, now);
-  updateTrees(now);
+  if (mode === 'bird') {
+    updateBirdSimulation(dt, now);
+    updateCamera(dt);
+    terrain.update(worldEye, 'survey', origin, now);
+    updateTrees(now);
+    updateFlightHud(now);
+  } else {
+    updateCamera(dt);
+    terrain.update(worldEye, mode, origin, now);
+    updateTrees(now);
+  }
   if (cursor.visible && lastHit && frame % 3 === 0) drawCursor(lastHit);
   renderer.render(scene, camera);
 
@@ -5655,14 +7583,19 @@ function tick(now) {
 
   if (now - lastHUD > 300) {
     lastHUD = now;
-    const d = worldEye.clone().normalize();
-    const sample = field(compiled, d.toArray());
-    const agl = worldEye.length() - RADIUS - sample.surface;
+    const isBird = mode === 'bird';
+    const d = isBird ? V(birdTelemetry.orientation.radialUp) : worldEye.clone().normalize();
+    let agl;
+    if (isBird) agl = birdTelemetry.altitude;
+    else {
+      const sample = field(compiled, d.toArray());
+      agl = worldEye.length() - RADIUS - sample.surface;
+    }
     const a = Math.asin(clamp(d.y, -1, 1)) * 180 / Math.PI;
     const b = Math.atan2(d.x, d.z) * 180 / Math.PI;
     const stats = terrain.stats || {};
     const visibleTiles = stats.visible ?? 0;
-    $('mode-stat').textContent = mode === 'orbit' ? 'God' : 'Survey';
+    $('mode-stat').textContent = mode === 'orbit' ? 'God' : mode === 'survey' ? 'Survey' : 'Bird';
     $('alt-stat').textContent = agl >= 1000 ? (agl / 1000).toFixed(1) + ' km' : Math.max(0, agl).toFixed(0) + ' m';
     $('coord-stat').textContent =
       `${Math.abs(a).toFixed(1)}°${a >= 0 ? 'N' : 'S'} ${Math.abs(b).toFixed(1)}°${b >= 0 ? 'E' : 'W'}`;
@@ -5679,8 +7612,7 @@ resize();
 syncUI();
 updateCamera(0);
 view.className = 'paint';
-$('orbit').classList.add('active');
-$('survey').classList.remove('active');
+syncModeButtons();
 terrain.setWorld(compiled, { dirtyCaps: null });
 const bootTime = performance.now();
 requestAnimationFrame(tick);
@@ -5701,13 +7633,42 @@ window.planetDebug = {
       tiles: t.visible ?? 0,
       cache: t.cache ?? 0,
       trees: treeCount,
+      treesVisible: vegetation.visible,
       radius: RADIUS,
       eye: worldEye.toArray(),
       generator: world.generator,
       pending: t.pending ?? 0,
       resolved: t.resolved ?? undefined,
       workers: t.workers ?? 0,
-      fallback: !!t.fallback
+      fallback: !!t.fallback,
+      bird: {
+        visible: birdRig.root.visible,
+        active: mode === 'bird',
+        position: birdTelemetry.position.slice(),
+        speed: birdTelemetry.speed,
+        kmh: birdTelemetry.speed * 3.6,
+        altitude: birdTelemetry.altitude,
+        verticalSpeed: birdTelemetry.verticalSpeed,
+        headingDeg: birdTelemetry.headingDeg,
+        bankDeg: birdTelemetry.bankDeg,
+        angleOfAttack: birdTelemetry.angleOfAttack,
+        flightPathDeg: birdTelemetry.flightPathDeg,
+        commandedFlightPathDeg: birdTelemetry.commandedFlightPathDeg,
+        lift: birdTelemetry.lift,
+        drag: birdTelemetry.drag,
+        thrust: birdTelemetry.thrust,
+        loadFactor: birdTelemetry.loadFactor,
+        stalled: birdTelemetry.stalled,
+        grounded: birdTelemetry.grounded,
+        crashed: birdTelemetry.crashed,
+        impactSpeed: birdTelemetry.impactSpeed,
+        contactCount: birdTelemetry.contactCount,
+        flapPower: birdTelemetry.flapPower,
+        tuckPower: birdTelemetry.tuckPower,
+        brakePower: birdTelemetry.brakePower,
+        crashPending: !!birdView.crashAt,
+        cameraFov: camera.fov
+      }
     };
   }
 };

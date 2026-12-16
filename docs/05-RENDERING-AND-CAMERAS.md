@@ -1,6 +1,6 @@
-# Rendering, terrain engine, cameras, and input — v0.4.0
+# Rendering, terrain engine, cameras, and input — v0.5.0
 
-This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`, `terrain.worker.mjs`, `terrain.mjs`, and `game.mjs`. Pure world generation is documented in [04-WORLD-GENERATION.md](04-WORLD-GENERATION.md). Browser QA evidence is in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
+This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`, `terrain.worker.mjs`, `terrain.mjs`, `bird-flight.mjs`, `bird-assets.mjs`, and `game.mjs`. Pure world generation is documented in [04-WORLD-GENERATION.md](04-WORLD-GENERATION.md). Browser QA evidence is in [verification/VERIFICATION-REPORT.md](../verification/VERIFICATION-REPORT.md).
 
 ## 1. Renderer and scene composition
 
@@ -9,7 +9,7 @@ This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`
 | Renderer | `THREE.WebGLRenderer`, antialias, high-performance preference |
 | Pixel ratio | `min(devicePixelRatio or 1, 1.6)` |
 | Output | sRGB color space, ACES filmic tone mapping, exposure 1.2 |
-| Camera | Perspective, 49° vertical FOV, near 0.7 m (0.12 m in survey below 120 m), far 3,500,000 m |
+| Camera | Perspective, far 3,500,000 m. God/Explore: 49° vertical FOV, near 0.7 m (0.12 m in survey below 120 m). Bird chase: 52° base FOV scaled by speed (+16° max) and tuck (+3°), near 0.18 m |
 | Generator 1 terrain material | Shared `MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 })` — legacy vertex colours |
 | Generator 2 terrain material | Fresh `MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0 })` per revision, patched by `createGen2Material(sea)` with a per-fragment colour shader and `uSea` uniform |
 | Ambient light | Hemisphere light sky `0xb6d8f5`, ground `0x2f4a40`, intensity 1.45 |
@@ -18,8 +18,10 @@ This maps the behavior of `project/src/terrain-core.mjs`, `terrain-material.mjs`
 | Atmosphere | Additive transparent sphere radius 102,350 m with sun-direction limb shader: blue day limb, warm twilight terminator, dim night side |
 | Stars | 2,600 seeded points on a distant sphere with per-star brightness/temperature tints (vertex colours), 1.55 px, opacity 0.85 (dimmed with survey sky) |
 | Brush ring | 96-segment line loop, depth test disabled, lifted above sampled surface |
+| Bird avatar | `createBird()` rig from `bird-assets.mjs`: procedural golden-eagle-style raptor, 1,980 triangles, 2.1 m wingspan, ~0.9 m beak-to-tail; 3 cached materials (double-sided flat-shaded vertex-colour feathers roughness 0.82; vertex-colour keratin roughness 0.42; glossy eyes roughness 0.14); positioned at planet-centred physics `position − origin` |
+| Flight HUD / banner | DOM glass rail (`#flight-hud`: airspeed km/h, AGL, vario, heading, wing mode/flap %, load-factor bar), help strip (`#flight-help`), alert banner (`#stall-banner`), touch pad (`#bird-pad`) |
 
-There is no WebGPU renderer, post-processing chain, cloud system, shadow map, texture/GLTF pipeline, or separate physical sky. Trees, shrubs and boulders use procedural merged low-poly geometries from `tree-assets.mjs` (flared drooping-whorl firs, curved-trunk umbrella pines, forked clustered broadleaves, clustered bush blobs and faceted boulders; flat-shaded, baked vertex colours + per-instance tint/roll). A caller-supplied `material` option to `TerrainManager` overrides both terrain materials.
+There is no WebGPU renderer, post-processing chain, cloud system, shadow map, texture/GLTF pipeline, or separate physical sky. The player raptor is assembled from procedural meshes (body, head+beak+eyes, feet, tail, and two split inner/outer wings per side) using three cached vertex-colour materials, lit by the same sun/hemisphere/fill lights, with no shadow casting. Trees, shrubs and boulders use procedural merged low-poly geometries from `tree-assets.mjs` (flared drooping-whorl firs, curved-trunk umbrella pines, forked clustered broadleaves, clustered bush blobs and faceted boulders; flat-shaded, baked vertex colours + per-instance tint/roll). A caller-supplied `material` option to `TerrainManager` overrides both terrain materials.
 
 **Source:** `game.mjs` scene setup, `setSun`; `terrain.mjs` constructor and `_materialForWorld`; `terrain-material.mjs`.
 
@@ -200,7 +202,7 @@ Remaining limits: abrupt 1,300 m clearance cutoff and abrupt per-patch appearanc
 
 ## 8. Atmosphere and background
 
-Atmosphere sphere at 102,350 m, additive front-side rim shader visible only when altitude above base radius exceeds `RADIUS×0.035 = 3500 m`. The limb computes `rim = pow(1 − max(0, dot(normal, viewDir)), 3.1)` and modulates colour/opacity by the sun direction (`uSunDir = normalize(sun.position)`, updated by `setSun`): day side blue (`#1a4a99`–`#2e78f0`-ish linear mix), twilight band blended toward warm orange, night side deep blue and dim (`alpha = rim × (0.16 + 0.42·day + 0.55·twilight)`). In survey, `sky = clamp(1 − surveyHeight/17000, 0, 1)` lerps background from `#040911` to `#81aabf` by `sky×0.65` and dims the star field by `(1 − sky)` (opacity 0.85 base). Mode/altitude transitions can still pop (LP-12).
+Atmosphere sphere at 102,350 m, additive front-side rim shader visible only when altitude above base radius exceeds `RADIUS×0.035 = 3500 m`. The limb computes `rim = pow(1 − max(0, dot(normal, viewDir)), 3.1)` and modulates colour/opacity by the sun direction (`uSunDir = normalize(sun.position)`, updated by `setSun`): day side blue (`#1a4a99`–`#2e78f0`-ish linear mix), twilight band blended toward warm orange, night side deep blue and dim (`alpha = rim × (0.16 + 0.42·day + 0.55·twilight)`). In survey, `sky = clamp(1 − surveyHeight/17000, 0, 1)`; in Bird mode it is `clamp(1 − cameraAGL/17000, 0, 1)` from the chase eye. This lerps background from `#040911` to `#81aabf` by `sky×0.65` and dims the star field by `(1 − sky)` (opacity 0.85 base). Mode/altitude transitions can still pop (LP-12).
 
 ## 9. God/orbit camera
 
@@ -209,6 +211,34 @@ Initial longitude 0.47 rad, latitude 0.25 rad, altitude 168,000 m; direction `(s
 ## 10. Survey camera
 
 Entering survey (Alt-click hit or Explore button) sets `normal` to the target/current direction, height 3,200 m above sampled surface, pitch −0.24, yaw 0.25, hides the panel, shows crosshair, and on narrow screens shows the movement pad. Movement uses tangent basis `{e,n}` from `basis(normal)`: heading = `n·cos yaw + e·sin yaw`, right = `e·cos yaw − n·sin yaw`; WASD/arrows combine and normalize; speed `(22 + 0.075×surveyHeight) × (Shift ? 5 : 1)` m/s; normal advances by `movement × speed × dt / RADIUS`. Q/E change height by `max(12, 0.8×surveyHeight)×dt`, clamped 3–60,000 m. Look drag changes yaw by `−dx×0.004`, pitch by `−dy×0.004` clamped ±1.45 rad. Camera origin = `normal × (RADIUS + field.surface + surveyHeight)`; it is a height-following free camera with no collision. Returning to God view derives orbit lon/lat from `normal` and sets orbit altitude `max(8000, surveyHeight + surface + 5000)`. Near the exact poles `basis()` falls back to fixed X, so heading continuity across poles is still unproven (LP-10).
+
+## 10B. Bird mode — physics, raptor rig and chase camera (v0.5.0)
+
+### Flight model (`bird-flight.mjs`, pure JS, no Three.js/DOM)
+
+- **State & coordinates:** planet-centred Float64 position `p` (m), velocity `v` (m/s), bank φ (rad, + right), smoothed pitch input, flap/tuck/brake powers, flap phase, time, cached surface elevation and contact flags. `createBirdFlight({direction, forward, altitude, speed, surface?, seaLevel?})`; `reset()`; `step(dt, {pitch, bank, flap, tuck, brake}, {surface, seaLevel})` → fresh telemetry; `telemetry()` recomputes from state.
+- **Constants (`BIRD_LIMITS`):** mass 3.6 kg, wing area 0.62 m², g 9.81 m/s², ρ0 1.225 kg/m³, scale height 8,500 m, CL0 0.06, CLα 4.2/rad, α_stall 0.235 rad (negative stall −0.22), stall span 0.12 with 55% lift drop + 1.35·stall² drag, CD0 0.032, induced k 0.047, max thrust 10.5 N fading to zero at 58 m/s, flap lift boost 12%, 60° max bank, roll rate 2.8 rad/s, auto-level 1.9 rad/s, tuck drag 0.55× / area 0.88× / thrust 0.7×, brake drag 2.8× / area 1.08×, soft speed cap 92 m/s, ceiling 20 km, minimum clearance 1.2 m, crash impact threshold 2.5 m/s, dt capped 0.25 s, substeps ≤ 1/120 s.
+- **Aerodynamics:** `aeroCoefficients(α, {tuck, brake})` returns `{cl, cd, cd0, cdInduced, cdStall, stall, areaScale, dragScale}`. `ρ = 1.225·exp(−max(0, elevationAboveSea)/8500)`, `q = ½ρV²`. Forces: gravity toward planet centre; lift perpendicular to velocity (rolled by bank: `up0·cosφ + rightLevel·sinφ`); drag opposite velocity; thrust along velocity. Semi-implicit Euler.
+- **Pitch control / stability-augmented trim:** pilot pitch commands a flight-path angle `γ_cmd = clamp(glideGamma(−0.10 rad) + pitch·(pitch≥0 ? +0.24 : −0.55) + flapPower·+0.10 + tuckPower·−0.06 + brakePower·+0.025, −1.15, 0.75)`. A trim loop requests normal acceleration `a_N = clamp(V(γ_cmd−γ)/0.42, ±24)`, lift `L_req = m(g cosγ + a_N)/max(0.35, cosφ)` clamped to −0.8…+3.5 weight, solves the lift curve for α (bounded just past stall: ±α_stall ±0.045), then computes the real lift/drag forces. This means neutral flight is a steady −5.7° glide; **Space** raises trim to level and adds thrust; **W+Space** climbs ~14°; **W** alone bleeds speed until lift collapses (stall); **S** dives ~−37°; bank adds 1/cosφ load so hard turns cost induced drag and speed. Stalled = stall severity > 0.02 or speed below 1.02× stall speed.
+- **Contact:** one `surface(dir)` callback per public step after integration (returns surface elevation above `RADIUS` or `{surface}`; must be finite). If `radius < RADIUS + surface + 1.2 m`, position snaps to that radius, inward radial velocity is cancelled, tangential speed ×0.25, `grounded` set, `contactCount` increments and `crashed` latches when impact >2.5 m/s. Soft ceiling clamps radius. `dt=0` is identity; validation/callback failure leaves prior state untouched.
+- **Telemetry:** time, position/velocity arrays, speed, verticalSpeed, altitude (AGL), elevation, radius, surfaceElevation, seaLevel, airDensity, densityAltitude, angleOfAttack, bank/bankDeg, headingDeg, flightPathAngle/Deg, commandedFlightPathDeg, pitchInput, lift/drag/thrust, loadFactor, glideRatio, stallSeverity, stallSpeed, stalled, grounded, crashed, impactSpeed, contactCount, flapPower, flapPhase, tuckPower, brakePower, controls (raw parsed inputs), energy, orientation `{left, up, forward, quaternion, flightForward, radialUp}` (orthonormal, quaternion for Three.js root).
+
+### Raptor rig (`bird-assets.mjs`)
+
+- Local frame **+Z forward, +Y dorsal up, +X bird's left**, origin at body centre. `buildBirdBodyGeometry` (9-sided lofted rings with dark back / cream belly / golden flanks), `buildBirdHeadGeometry` (8-sided head with cheek/throat/malar colours + five nape hackles), `buildBirdBeakGeometry` (6-sided hooked rings, golden base → dark tip), `buildBirdEyeGeometry` (dark glossy icosahedron), `buildBirdFeetGeometry` (two tucked foot pads + three 4-sided talons each, golden → dark claws), `buildBirdTailGeometry` (rump blob + seven fanned banded feathers + five coverts), `buildBirdWingInnerGeometry/OuterGeometry/Geometry(side)` (4-span cambered panels, shoulder/elbow blobs, 7 golden-buff secondaries, 6+5 coverts, 6 dark splayed primaries, 5 primary coverts, 3 alula feathers; right wing mirrors x exactly). All are deterministic, non-indexed, unit-normal, vertex-coloured; total **1,980 triangles** (budget 3,000).
+- `getBirdAssets()` caches all geometries (including split inner/outer wing halves) and three materials; `createBird()` builds `root` (`LivingPlanetBird`) with `body`, `headPivot` (head, beak, eyeL/R), `feet`, `tailPivot`→`tail`, `wingL/R` = `{pivot, elbow, inner, outer}` (pivot x ±0.105, elbow x ±0.40). `update({phase, flapPower, tuck, brake, bank, pitch, headYaw?, tailYaw?})`: asymmetric flap beat (up 0.62 rad / down 0.38 rad, hidden by tuck), glide dihedral 0.10 rad, lagged wrist `−0.28·cos(phase−0.25)·flapPower`, sweep 0.03–1.08 rad, tuck wrist fold + tail narrowing (scale.x −0.38), brake tail fan (+0.22) and dihedral, head counter-bank (−0.25·bank) and counter-pitch, subtle body bob. `dispose()` detaches/hides without disposing shared cached geometry.
+- `game.mjs` applies physics `orientation.quaternion` to the rig root, places it at `physics.position − origin`, and drives `update()` from telemetry + raw bank input.
+
+### Chase camera, streaming and crash flow (`game.mjs`)
+
+- Entering Bird (`setMode('bird')` → `enterBirdMode()`; Bird button) spawns from Explore's `normal`/yaw heading or God view's sub-camera `orbitDirection()` + north tangent. `safeSpawnInfo()` samples a 320 m six-point ring and lifts the launch to 170 m AGL above the tallest nearby surface; speed 26 m/s. Panel, legend, brush cursor and survey pad hide; `#bird-pad` appears on narrow layouts; ground mode reads `Bird`; body class `bird-mode` activates flight HUD/help.
+- Chase offsets are smoothed **relative to the bird** (no speed stretching): base distance `camDistance` (4.25 m default, wheel/± 2.6–12 m) × aspect fit `clamp(1.65/aspect, 1, 2.7)` × speed stretch up to +28%; rise 0.30·dist above, lateral offset −0.17·dist (3/4 rear view); look target ahead `1.9 + 0.075·speed` m and +0.62 m up. Camera roll = 0.42·bank. FOV = `52 + clamp((speed−18)·0.45, 0, 16) + 3·tuck`. Offsets lerp at rates 9/13 s⁻¹, up 7 s⁻¹, FOV 2.6 s⁻¹. Camera is clamped 1.8 m above sampled terrain/water. Chase eye becomes `worldEye`/`origin`; `terrain.update(worldEye, 'survey', origin, now)` gets survey local-height correction/fast selection. Sky uses camera AGL; atmosphere limb remains altitude-driven; bird rig is rendered at `position − origin`.
+- Input: **W/↑** climb (`pitch +1`), **S/↓** dive (−1), **A/← D/→** bank (∓1), **Space/F** flap, **Shift** tuck, **X/B** air brake, drag steers (accumulates ±1 per ~83 px and springs back on release), wheel/± camera distance, **R** relaunch, **Esc** back to God view. Blur/visibility loss clears keys and mouse steering. Touch pad buttons dispatch the same key set; KeyR relaunches.
+- Trees: `updateTrees` uses bird AGL as height (existing 1,300 m cutoff) and biases `treeFocusDirection()` up to 520 m ahead along `flightForward` using an angular offset `ahead/RADIUS`; terrain readiness gates requests as in survey. Above 1,300 m AGL vegetation hides.
+- Impact: `handleBirdContact()` samples water (`water > h + 0.5`) and toasts `Splash!` / `Crash!` / `Touchdown! Re-launching in a safe glide…`, freezes physics for 1.35 s, then `relaunchBird(false)` resets the bird 170 m above the safe surface at current direction/flight tangent, speed 26, and shows `Back in the air — safe glide`. **R** calls `relaunchBird(true)` immediately (`Relaunched in a safe glide`). Returning to God view derives orbit lon/lat from the bird radial direction and altitude `max(9000, surface + max(600, AGL) + 12000)`; Explore derives `normal` and yaw/survey height from the bird. `replaceWorld` exits Bird to God view before rebuilding. Any physics exception pauses flight with a toast rather than throwing every frame.
+- HUD updates every 80 ms: speed km/h, AGL m, vario ±m/s, heading 000–359, `flight-mode` (Gliding/Flapping/Tucked dive/Air brake/Stall/Impact), flap %, load-factor bar (0–160% mapped 0–100%), `data-lift` tier good/low/stall, stall banner when `stalled && !grounded && !crashed && !crashPending`.
+
+**Sources:** `bird-flight.mjs`, `bird-assets.mjs`, `game.mjs` (`enterBirdMode`, `setMode`, `updateBirdSimulation`, `updateBirdCamera`, `updateFlightHud`, `updateTrees`, `relaunchBird`), `index.html`/`style.css`.
 
 **Source:** `game.mjs` `basis`, `orbitDirection`, `setMode`, `updateCamera`, `treeFocusDirection`.
 
@@ -232,16 +262,23 @@ The base sphere no longer gates terrain picking (LP-06 fixed): elevated peaks an
 | Shift-left drag | Rotate orbit camera |
 | Rotate / pan button | Toggle left-drag orbit rotation |
 | Alt-left click in God view | Pick point via terrain-first raycast and enter survey there |
-| Explore / God view buttons | Enter survey at current orbit direction / return to orbit |
+| Explore / God view / Bird buttons | Enter survey at current orbit direction / return to orbit / launch the bird from current view |
+| In Bird: drag | Steer bank (horizontal) and climb/dive (vertical), springing back on release |
 | Wheel, +, − | Exponential zoom change (orbit altitude or survey height) |
 | WASD / arrows in survey | Tangent movement |
+| W/S/A/D or arrows in Bird | Climb / dive / bank left / bank right (held) |
+| Space (or F) in Bird | Flap: thrust + raises commanded flight path to level |
+| Shift in Bird | Tuck wings: lower drag/area, steepens dive |
+| X (or B) in Bird | Air brake: increased drag/area, lowers speed |
+| R in Bird | Relaunch immediately at 170 m AGL, 26 m/s |
+| Esc in Bird | Return to God view, restoring panel/input ownership |
 | Q / E in survey | Descend / ascend |
 | Shift in survey | 5× speed |
 | Ctrl/Cmd+S | Save local slot (even while inputs focused) |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z | Undo / redo (ignored in focused inputs) |
-| On-screen pad | Mirrors W/A/S/D/E/Q pointer events on narrow layouts |
+| On-screen pad | Survey pad mirrors W/A/S/D/E/Q; Bird pad buttons drive climb/dive/left/right/flap/tuck/brake/reset on narrow layouts |
 
-Generator controls (Seed, Random, Land %, Style, Generate, Blank ocean) are documented in [07-CONTROLS-AND-USER-FLOWS.md](07-CONTROLS-AND-USER-FLOWS.md). Keyboard input is ignored while INPUT/TEXTAREA/SELECT has focus except Ctrl/Cmd+S. Window blur clears keys and cancels an active gesture.
+Generator controls (Seed, Random, Land %, Style, Generate, Blank ocean) are documented in [07-CONTROLS-AND-USER-FLOWS.md](07-CONTROLS-AND-USER-FLOWS.md). Keyboard input is ignored while INPUT/TEXTAREA/SELECT has focus except Ctrl/Cmd+S. Window blur / tab hide clears keys, mouse steering and active gestures. Bird key handling runs before survey key handling; Ctrl/Cmd/Alt combos are not intercepted.
 
 ## 13. Performance and correctness notes for continuation
 
@@ -250,3 +287,4 @@ Generator controls (Seed, Random, Land %, Style, Generate, Blank ocean) are docu
 3. The deterministic plan removes readiness-dependent selection churn; `MAX_CACHE = 700` is sized above the plan bound (≤558 entries) plus transient work, while required/visible/root entries remain protected from eviction. Retain the `resolved`/`pending` diagnostics when tuning budgets or tile resolution.
 4. Replace discrete parent→child and tree-pop transitions only after measuring; add colliders and cross-LOD seam validation before a walking avatar.
 5. Context loss still shows a toast and requires refresh; no automatic WebGL resource restoration.
+6. **Bird mode QA timing:** dense-forest SwiftShader frames can drop near 1 fps; because tick clamps simulation `dt` to 0.05 s, flight then runs in slow motion relative to wall time. Playthrough runs bird physics over a blank ocean (fast) and browser checks wait on telemetry predicates, not fixed delays. Chase camera adds ~2 `field` samples/frame (physics surface + camera clearance) plus 80 ms HUD DOM writes; the raptor is ~1,980 shared-geometry triangles in 3 materials with no per-frame allocations of geometry or materials.

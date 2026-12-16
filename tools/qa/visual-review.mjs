@@ -155,6 +155,43 @@ await withServer(async (baseUrl) => {
       await shot('07-forest-higher.png');
       const s = await page.evaluateJSON(() => window.planetDebug.stats());
       console.log('survey stats', JSON.stringify(s));
+
+      // 4b. Bird flight over the same forest: glide, flapping climb, banked turn and close-up.
+      await page.click('#bird');
+      await page.waitFor(() => window.planetDebug.stats().mode === 'bird', 10000, { label: 'bird mode' });
+      await waitSettled(page, 'bird terrain settled');
+      await page.waitFor(() => window.planetDebug.stats().trees > 3000, 30000, { label: 'bird trees' }).catch(() => {});
+      await page.wait(1500);
+      await shot('07b-bird-glide.png');
+      console.log('bird glide', JSON.stringify((await page.evaluateJSON(() => window.planetDebug.stats().bird))));
+      await page.keyDown(' ', 'Space');
+      await page.keyDown('w', 'KeyW');
+      await page.wait(1700);
+      await shot('07c-bird-flap.png');
+      const climbing = await page.evaluateJSON(() => window.planetDebug.stats().bird);
+      console.log('bird climb', JSON.stringify({ alt: +climbing.altitude.toFixed(1), vario: +climbing.verticalSpeed.toFixed(1), thrust: +climbing.thrust.toFixed(1), flapPower: +climbing.flapPower.toFixed(2) }));
+      await page.keyUp('w', 'KeyW');
+      await page.keyUp(' ', 'Space');
+      await page.wait(300);
+      await page.keyDown('d', 'KeyD');
+      await page.waitFor(() => window.planetDebug.stats().bird.bankDeg > 28, 12000, { label: 'bird bank' }).catch(() => {});
+      await page.keyDown(' ', 'Space');
+      await page.wait(500);
+      await shot('07d-bird-bank.png');
+      const banking = await page.evaluateJSON(() => window.planetDebug.stats().bird);
+      console.log('bird bank', JSON.stringify({ bankDeg: +banking.bankDeg.toFixed(1), headingDeg: +banking.headingDeg.toFixed(1), speed: +banking.speed.toFixed(1) }));
+      await page.keyUp(' ', 'Space');
+      // Pull in close for the canopy-level asset portrait, then release to glide level.
+      for (let i = 0; i < 2; i++) { await page.wheel(-220); await page.wait(180); }
+      await page.keyUp('d', 'KeyD');
+      await page.wait(900);
+      await page.keyDown(' ', 'Space');
+      await page.wait(260);
+      await shot('07e-bird-close.png');
+      await page.keyUp(' ', 'Space');
+      await page.press('Escape', 'Escape');
+      await page.waitFor(() => window.planetDebug.stats().mode === 'orbit', 10000, { label: 'bird exit orbit' });
+      console.log('bird exited', JSON.stringify({ mode: (await page.evaluateJSON(() => window.planetDebug.stats())).mode, errors: page.errors().length }));
     }
 
     // 5. Mobile layout.

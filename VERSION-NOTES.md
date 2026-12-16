@@ -1,5 +1,32 @@
 # Version notes
 
+## Game v0.5.0 — bird flight in Three.js (2026-12-15)
+
+**Branch:** `feat/bird-flight` merged into `main`. **Save format:** 2 (unchanged). **Generators:** 2 and 1 (locked, unchanged). **UI label:** `World forge · 0.5`. **Manifest:** formatVersion 4, game 0.5.0, handoff edition 5.
+
+### What changed
+
+- **Bird mode (top-bar Bird button):** launches a procedural Three.js golden-eagle-style raptor from the current God or Explore view at 170 m safe AGL and 26 m/s. Panel/brush/crosshair hide; chase camera, glass flight HUD, key help strip and mobile touch pad appear. **Esc**/**God view** returns to orbit at the bird location; **Explore** returns to survey on the bird tangent heading; any world replacement exits Bird safely. Flight state is never persisted.
+- **Real-world-inspired flight physics (`project/src/bird-flight.mjs`, pure deterministic JS, 14 tests):** planet-centred Float64 state for a 3.6 kg / 2.1 m / 0.62 m² raptor; gravity always toward planet centre (9.81 m/s²); lift `½ρV²S·CL(α)` perpendicular to velocity and rolled by bank; induced + parasitic + stalled-flow drag; air density `1.225·exp(−h/8500)`; flap thrust along velocity fading toward top speed; tuck wing area/drag reduction; air brake. A stability-augmented trim solves angle of attack for the commanded flight path (neutral glide −5.7°, W climb +8°, W+Space +13.8°, flap alone raises trim to level, S dive −37°, tuck −41°), bounded by the critical stall angles so holding climb without flapping bleeds speed and stalls; 60° banked turns carry 1/cosφ load and cost induced drag. Semi-implicit Euler substeps ≤ 1/120 s; surface callback contact snaps to 1.2 m clearance, records impact and never tunnels; callback/input failures leave state untouched.
+- **Procedural Three.js raptor (`project/src/bird-assets.mjs`, 5 tests, 1,980 triangles):** deterministic non-indexed vertex-coloured geometry — lofted 9-sided body with dark back/cream belly/golden flanks, 8-sided head with nape hackles, 6-sided hooked golden-to-dark beak, glossy dark eyes, tucked talons, fanned banded tail with coverts, 4-span cambered wing panels, 7 golden-buff secondaries, 6+5 inner coverts, 6 dark splayed fingered primaries, 5 primary coverts and 3 alula feathers per wing. Split shoulder/elbow wing meshes, tail and head pivots; `getBirdAssets()` caches geometries and feather/keratin/eye materials; `createBird()` poses asymmetric flapping with lagging wrists, glide dihedral, tuck sweep/fold, brake tail fan, head counter-bank/pitch and subtle body bob. Three cached materials are shared through `getBirdAssets()`: flat-shaded double-sided feathers, keratin (beak/feet) and glossy eyes.
+- **Chase camera, HUD and controls (`game.mjs`, `index.html`, `style.css`):** offset-smoothed chase rig anchored to the bird (no speed stretch; 4.25 m base, 2.6–12 m wheel/±, aspect-fit pull-back on portrait phones, speed FOV 52–68° + tuck, 0.42×bank camera roll, 1.8 m terrain clearance); sky from camera AGL; streams trees around a look-ahead biased up to 520 m ahead of the bird (angular offset); terrain.update receives `'survey'`. Controls: W/↑ climb, S/↓ dive, A/D or ←/→ bank, Space/F flap, Shift tuck, X/B air brake, drag steering, R relaunch, Esc God view; mobile pad mirrors them. HUD shows km/h, AGL, vario, heading, wing mode/flap %, load-factor bar and a stall banner. Ocean/terrain contact toasts Splash/Crash/Touchdown, freezes 1.35 s and auto-relaunches at 170 m/26 m/s; R relaunches immediately. `planetDebug.stats().bird` exposes telemetry.
+- **Tests and QA:** new `bird-flight.test.mjs` (14) and `bird-assets.test.mjs` (5) → **73 tests in 8 files**. `worldgen-playthrough.mjs` extended to **50 checks** (Bird entry/HUD, flap climb, HUD freshness, banked turn, tuck dive, ocean splash + auto relaunch, R relaunch, Escape handback + untouched world, mobile Bird layout + touch Flap); `visual-review.mjs` adds 07b–07e bird glide/flap/bank/close-up shots. Legacy tree/asset/generation tests all still pass.
+
+### Compatibility
+
+- Save format 2, storage keys, schema, generator 1 goldens and generator 2 formulas/grid/colours/trees are unchanged. Existing saves load identically and gain Bird mode without migration. Flight state is ephemeral.
+- Standalone builds regenerated: `prototype/Living_Planet_Offline.html` **1,799,391 bytes** (SHA-256 `41215322…`); `prototype/Living_Planet_Rebuilt.html` **382,339 bytes** (SHA-256 `281e1c5e…`). Inline SVG sprite now has 24 symbols (new soaring-bird icon). `MANIFEST.json` refreshed as handoff edition 5.
+
+### Evidence
+
+- **Unit:** 8 files, 73 passed / 0 failed (Node v24.18.0).
+- **Browser playthrough:** 50 / 50 in headless Chrome SwiftShader, zero console/page errors, zero blank terrain frames.
+- **Smoke:** `smoke.mjs --new-ui` ok, 4 workers, fallback false, 0 exceptions.
+- **Visual review:** `errors []`; new bird screenshots inspected (golden layered wings, dark fingered primaries, banded tail, banked camera roll, dense-forest context, close-up detail, mobile fit).
+- **Standalone:** offline rebuild deterministic byte-identical; smoke-checked over loopback HTTP with 4 workers + Bird mode + flap climb; CI/Pages re-verify byte equality.
+- **Limits:** no named-GPU benchmark or manual playtest; dense-forest SwiftShader flight is ~1 fps and advances in slow motion due to the 0.05 s dt clamp; flight uses stability-augmented flight-path trim (no sideslip/yaw inertia); no landing/perching, tree/triangle collision, wind, thermals or saved flight state.
+
+
 ## Game v0.4.0 — assets rebuilt from scratch (2026-12-15)
 
 **Branch:** `feat/asset-rebuild` merged into `main`. **Save format:** 2 (unchanged). **Generators:** 2 (tree species selection refined) and 1 (locked legacy). **UI label:** `World forge · 0.4`.

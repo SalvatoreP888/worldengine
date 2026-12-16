@@ -6,6 +6,8 @@ import {
 } from './world.mjs';
 import { TerrainManager } from './terrain.mjs';
 import { getTreeAssets } from './tree-assets.mjs';
+import { createBirdFlight } from './bird-flight.mjs';
+import { createBird } from './bird-assets.mjs';
 
 const $ = id => document.getElementById(id);
 const view = $('viewport');
@@ -22,6 +24,17 @@ const TREE_PATCH_LIMIT = 200;
 const TREE_REQUESTS_PER_UPDATE = 16;
 const TREE_UPDATE_MS = 140;
 const TREE_MAX_CLEARANCE = 1300;
+const BIRD_KEYS = new Set([
+  'KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Space', 'ShiftLeft', 'ShiftRight', 'KeyX', 'KeyB', 'KeyF'
+]);
+const BIRD_SPAWN_AGL = 170;
+const BIRD_CRUISE_SPEED = 26;
+const BIRD_CAM_BASE_FOV = 52;
+const BIRD_CAM_MIN = 2.6;
+const BIRD_CAM_MAX = 12;
+const BIRD_CAM_DEFAULT = 4.25;
+const BIRD_CAM_NEAR = 0.18;
 
 // ---------- saved world ----------
 
@@ -196,6 +209,64 @@ cursor.renderOrder = 5;
 cursor.visible = false;
 scene.add(cursor);
 
+// ---------- bird avatar, physics and chase camera state ----------
+
+const birdRig = createBird();
+birdRig.root.visible = false;
+scene.add(birdRig.root);
+
+function birdSurface(dir) {
+  return field(compiled, dir).surface;
+}
+
+// Reset the pure flight model into a safe glide. `spawnExtra` lifts the launch higher
+// when the surrounding ring of terrain is taller than the centre point.
+function resetBirdFlight({ dir, forward, spawnExtra = 0, speed = BIRD_CRUISE_SPEED }) {
+  birdFlight.reset({
+    direction: dir.toArray(),
+    forward: forward.toArray(),
+    altitude: BIRD_SPAWN_AGL + spawnExtra,
+    speed,
+    surface: birdSurface,
+    seaLevel: world.sea
+  });
+  birdTelemetry = birdFlight.step(0, {}, { surface: birdSurface, seaLevel: world.sea });
+  birdView.initialized = false;
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
+  birdView.failed = false;
+}
+
+const birdFlight = createBirdFlight({
+  direction: [0, 0, 1], forward: [1, 0, 0], altitude: BIRD_SPAWN_AGL, speed: BIRD_CRUISE_SPEED
+});
+let birdTelemetry = birdFlight.telemetry();
+const birdView = {
+  initialized: false,
+  mouseBank: 0,
+  mousePitch: 0,
+  camDistance: BIRD_CAM_DEFAULT,
+  camPos: new THREE.Vector3(),
+  camLook: new THREE.Vector3(),
+  camUp: new THREE.Vector3(),
+  camOffset: new THREE.Vector3(),
+  lookOffset: new THREE.Vector3(),
+  fov: BIRD_CAM_BASE_FOV,
+  roll: 0,
+  crashAt: 0,
+  failed: false
+};
+const birdScratch = {
+  pos: new THREE.Vector3(),
+  fwd: new THREE.Vector3(),
+  up0: new THREE.Vector3(),
+  right: new THREE.Vector3(),
+  camTarget: new THREE.Vector3(),
+  lookTarget: new THREE.Vector3(),
+  targetUp: new THREE.Vector3(),
+  bg: new THREE.Color()
+};
+
 // ---------- trees ----------
 
 function key(f, l, x, y) {
@@ -328,6 +399,13 @@ function treeRange(h) {
 }
 
 function treeFocusDirection() {
+  if (mode === 'bird') {
+    const dir = V(birdTelemetry.orientation.radialUp);
+    const f = V(birdTelemetry.orientation.flightForward);
+    const limit = treeRange(Math.max(0, birdTelemetry.altitude));
+    // Offset the focus a few hundred metres ahead along the sphere (radians, not metres).
+    return dir.addScaledVector(f, Math.min(limit * 0.45, 520) / RADIUS).normalize();
+  }
   if (mode !== 'survey') return worldEye.clone().normalize();
   const down = -forward.dot(normal);
   if (down > 0.08) {
@@ -348,10 +426,11 @@ function updateTrees(now) {
   lastTrees = now;
   treeCount = 0;
 
-  const camDir = worldEye.clone().normalize();
-  const h = mode === 'survey'
-    ? surveyHeight
-    : orbitAlt - field(compiled, camDir.toArray()).surface;
+  const h = mode === 'bird'
+    ? Math.max(0, birdTelemetry.altitude)
+    : mode === 'survey'
+      ? surveyHeight
+      : orbitAlt - field(compiled, worldEye.clone().normalize().toArray()).surface;
   if (h > TREE_MAX_CLEARANCE) {
     vegetation.visible = false;
     return;
@@ -443,6 +522,7 @@ function replaceWorld(next, { record = true, dirtyCaps = null } = {}) {
   clearTrees();
   treesPending = true;
   terrain.setWorld(compiled, { dirtyCaps });
+  if (mode === 'bird') setMode('orbit');
   syncUI();
   saveStatus = 'Unsaved changes';
 }
@@ -677,44 +757,345 @@ function basis(d) {
   return { e, n };
 }
 
+function syncModeButtons() {
+  $('orbit').classList.toggle('active', mode === 'orbit');
+  $('survey').classList.toggle('active', mode === 'survey');
+  $('bird').classList.toggle('active', mode === 'bird');
+}
+
+function clearBirdUi() {
+  birdRig.root.visible = false;
+  $('flight-hud').classList.add('hide');
+  $('flight-help').classList.add('hide');
+  $('stall-banner').classList.add('hide');
+  document.body.classList.remove('bird-mode');
+  if (camera.fov !== 49) {
+    camera.fov = 49;
+    camera.updateProjectionMatrix();
+  }
+}
+
+// Sample a small ring of terrain around a launch point so a ridge beside the bird can never
+// swallow the spawn. Returns the extra height (metres) needed above the centre surface.
+function safeSpawnInfo(dir, ground) {
+  const b = basis(dir);
+  const angle = 320 / RADIUS;
+  let maxH = ground;
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const d = dir.clone().multiplyScalar(Math.cos(angle))
+      .addScaledVector(b.e, Math.sin(angle) * Math.cos(a))
+      .addScaledVector(b.n, Math.sin(angle) * Math.sin(a))
+      .normalize();
+    maxH = Math.max(maxH, field(compiled, d.toArray()).surface);
+  }
+  return { extra: Math.max(0, maxH - ground), maxH };
+}
+
+function birdForwardTangent(dir) {
+  const f = V(birdTelemetry.orientation.flightForward);
+  f.addScaledVector(dir, -f.dot(dir));
+  if (f.lengthSq() < 1e-5) return basis(dir).e.clone();
+  return f.normalize();
+}
+
+function launchBird(dir, forward) {
+  const ground = field(compiled, dir.toArray()).surface;
+  const spawn = safeSpawnInfo(dir, ground);
+  resetBirdFlight({ dir, forward, spawnExtra: spawn.extra });
+  birdView.crashAt = 0;
+  birdView.camDistance = BIRD_CAM_DEFAULT;
+  birdView.fov = BIRD_CAM_BASE_FOV;
+  birdView.roll = 0;
+}
+
+function relaunchBird(manual = false) {
+  const dir = V(birdTelemetry.orientation.radialUp);
+  const fwd = birdForwardTangent(dir);
+  const ground = field(compiled, dir.toArray()).surface;
+  const spawn = safeSpawnInfo(dir, ground);
+  resetBirdFlight({ dir, forward: fwd, spawnExtra: spawn.extra });
+  birdView.crashAt = 0;
+  birdRig.root.visible = mode === 'bird';
+  if (mode === 'bird') updateFlightHud(0, true);
+  toast(manual ? 'Relaunched in a safe glide' : 'Back in the air — safe glide');
+}
+
+function enterBirdMode() {
+  let dir, fwd;
+  if (mode === 'survey') {
+    dir = normal.clone().normalize();
+    const b = basis(dir);
+    fwd = b.n.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(b.e, Math.sin(yaw)).normalize();
+  } else {
+    dir = orbitDirection();
+    fwd = basis(dir).n.clone();
+  }
+  launchBird(dir, fwd);
+  mode = 'bird';
+  keys.clear();
+  birdRig.root.visible = true;
+  cursor.visible = false;
+  $('panel').classList.add('survey-hidden');
+  $('panel').style.display = 'none';
+  $('move-pad').classList.add('hide');
+  $('bird-pad').classList.remove('hide');
+  $('crosshair').classList.add('hide');
+  $('flight-hud').classList.remove('hide');
+  $('flight-help').classList.remove('hide');
+  $('stall-banner').classList.add('hide');
+  $('toast').classList.remove('visible');
+  $('tip').textContent = 'W/S climb · dive   A/D bank   Space flap   Shift tuck   X air brake   R relaunch   Esc God view';
+  view.className = 'flight';
+  document.body.classList.add('bird-mode');
+  syncModeButtons();
+  updateFlightHud(0, true);
+  view.focus({ preventScroll: true });
+  updateTrees(-1e9);
+}
+
 function setMode(m, location = null) {
   if (m === mode && !location) return;
+  if (m === 'bird') {
+    if (gesture) {
+      gesture = null;
+      view.classList.remove('drag');
+    }
+    enterBirdMode();
+    return;
+  }
+  const wasBird = mode === 'bird';
   if (m === 'survey') {
-    normal.copy(location || orbitDirection()).normalize();
-    surveyHeight = 3200;
-    pitch = -.24;
-    yaw = .25;
+    if (wasBird) {
+      const dir = V(birdTelemetry.orientation.radialUp);
+      normal.copy(dir);
+      const b = basis(normal);
+      const f = V(birdTelemetry.orientation.flightForward);
+      yaw = Math.atan2(f.dot(b.e), f.dot(b.n));
+      pitch = -.2;
+      surveyHeight = clamp(birdTelemetry.altitude, 60, 3200);
+    } else {
+      normal.copy(location || orbitDirection()).normalize();
+      surveyHeight = 3200;
+      pitch = -.24;
+      yaw = .25;
+    }
     mode = 'survey';
+    clearBirdUi();
     $('panel').classList.add('survey-hidden');
     $('panel').style.display = 'none';
     $('move-pad').classList.remove('hide');
+    $('bird-pad').classList.add('hide');
     $('crosshair').classList.remove('hide');
     $('tip').textContent = 'WASD travel · Q/E altitude · Shift boost · drag to look · scroll to descend';
     view.className = 'survey';
   } else {
-    if (mode === 'survey') {
+    if (wasBird) {
+      const dir = V(birdTelemetry.orientation.radialUp);
+      orbitLat = Math.asin(clamp(dir.y, -1, 1));
+      orbitLon = Math.atan2(dir.x, dir.z);
+      const surf = field(compiled, dir.toArray()).surface;
+      const birdAgl = Math.max(600, birdTelemetry.altitude);
+      orbitAlt = clamp(Math.max(9000, surf + birdAgl + 12000), 9000, 510000);
+    } else if (mode === 'survey') {
       orbitLat = Math.asin(normal.y);
       orbitLon = Math.atan2(normal.x, normal.z);
       orbitAlt = Math.max(8000, surveyHeight + field(compiled, normal.toArray()).surface + 5000);
     }
     mode = 'orbit';
+    clearBirdUi();
     $('panel').style.display = '';
     $('panel').classList.remove('survey-hidden');
     $('move-pad').classList.add('hide');
+    $('bird-pad').classList.add('hide');
     $('crosshair').classList.add('hide');
     $('tip').textContent = 'Drag to paint · right-drag / Shift-drag to rotate · scroll to zoom · Alt-click to explore';
     view.className = rotateTool ? 'survey' : 'paint';
   }
   cursor.visible = false;
   keys.clear();
-  $('orbit').classList.toggle('active', mode === 'orbit');
-  $('survey').classList.toggle('active', mode === 'survey');
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
+  birdView.crashAt = 0;
+  syncModeButtons();
 }
 
 $('orbit').onclick = () => setMode('orbit');
 $('survey').onclick = () => setMode('survey');
+$('bird').onclick = () => setMode('bird');
+
+function readBirdInput() {
+  const up = keys.has('KeyW') || keys.has('ArrowUp');
+  const down = keys.has('KeyS') || keys.has('ArrowDown');
+  const left = keys.has('KeyA') || keys.has('ArrowLeft');
+  const right = keys.has('KeyD') || keys.has('ArrowRight');
+  return {
+    pitch: clamp((up ? 1 : 0) - (down ? 1 : 0) + birdView.mousePitch, -1, 1),
+    bank: clamp((right ? 1 : 0) - (left ? 1 : 0) + birdView.mouseBank, -1, 1),
+    flap: (keys.has('Space') || keys.has('KeyF')) ? 1 : 0,
+    tuck: (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 1 : 0,
+    brake: (keys.has('KeyX') || keys.has('KeyB')) ? 1 : 0
+  };
+}
+
+function handleBirdContact(t, now) {
+  const dir = V(t.position).normalize();
+  const sample = field(compiled, dir.toArray());
+  const water = sample.water !== undefined && sample.water > sample.h + 0.5;
+  birdView.crashAt = now + 1350;
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
+  toast(water ? 'Splash! Re-launching in a safe glide…' : t.impactSpeed > 8 ? 'Crash! Re-launching in a safe glide…' : 'Touchdown! Re-launching in a safe glide…');
+  updateFlightHud(0, true);
+}
+
+function updateBirdSimulation(dt, now) {
+  if (birdView.crashAt) {
+    if (now < birdView.crashAt) return;
+    relaunchBird(false);
+  }
+  if (birdView.failed) return;
+  const prevContacts = birdTelemetry.contactCount;
+  try {
+    const t = birdFlight.step(Math.max(0.001, dt), readBirdInput(), { surface: birdSurface, seaLevel: world.sea });
+    birdTelemetry = t;
+    if (t.grounded || t.contactCount > prevContacts) handleBirdContact(t, now);
+  } catch (err) {
+    // The physics module leaves its previous state intact on any failure; pause flight
+    // rather than throwing every animation frame, and let Esc / R recover cleanly.
+    birdView.failed = true;
+    toast('Flight paused — press R to relaunch or Esc for God view.');
+  }
+}
+
+function updateFlightHud(now, force = false) {
+  if (mode !== 'bird') return;
+  if (!force && now - lastFlightHud < 80) return;
+  lastFlightHud = now;
+  const t = birdTelemetry;
+  $('flight-speed').textContent = Math.round(t.speed * 3.6);
+  $('flight-alt').textContent = Math.max(0, Math.round(t.altitude));
+  $('flight-vario').textContent = (t.verticalSpeed >= 0 ? '+' : '') + t.verticalSpeed.toFixed(1);
+  $('flight-heading').textContent = String(Math.round(t.headingDeg) % 360).padStart(3, '0');
+  $('flight-flap').textContent = Math.round(t.flapPower * 100);
+  const grounded = t.grounded || !!birdView.crashAt;
+  let modeLabel = 'Gliding';
+  if (grounded) modeLabel = 'Impact';
+  else if (t.brakePower > 0.35) modeLabel = 'Air brake';
+  else if (t.tuckPower > 0.35) modeLabel = 'Tucked dive';
+  else if (t.flapPower > 0.25) modeLabel = 'Flapping';
+  else if (t.stalled) modeLabel = 'Stall';
+  $('flight-mode').textContent = modeLabel;
+  const liftTier = grounded || t.stalled ? 'stall' : t.loadFactor < 0.8 ? 'low' : 'good';
+  $('fh-wings').dataset.lift = liftTier;
+  $('flight-lift-bar').style.width = (clamp(t.loadFactor / 1.6, 0, 1) * 100).toFixed(0) + '%';
+  $('stall-banner').classList.toggle('hide', !(t.stalled && !grounded && !t.crashed));
+}
+
+function updateBirdRigPose(t) {
+  birdRig.root.visible = true;
+  birdRig.update({
+    phase: t.flapPhase,
+    flapPower: t.flapPower,
+    tuck: t.tuckPower,
+    brake: t.brakePower,
+    bank: t.bank,
+    pitch: t.pitchInput,
+    headYaw: t.controls.bank * 0.4,
+    tailYaw: -t.controls.bank * 0.25
+  });
+}
+
+function updateBirdCamera(dt) {
+  const t = birdTelemetry;
+  const pos = birdScratch.pos.fromArray(t.position);
+  const f = birdScratch.fwd.fromArray(t.orientation.flightForward).normalize();
+  const radial = new THREE.Vector3().fromArray(t.orientation.radialUp);
+  const up0 = radial.clone().addScaledVector(f, -radial.dot(f));
+  if (up0.lengthSq() < 1e-4) up0.fromArray(t.orientation.up);
+  up0.normalize();
+  const right = birdScratch.right.crossVectors(f, up0).normalize();
+
+  // Camera offsets are smoothed relative to the bird, so the chase distance never stretches
+  // with airspeed and the raptor stays large and centred in frame. Narrow/portrait viewports
+  // pull the camera back so the full wingspan stays on screen.
+  const aspectFit = clamp(1.65 / Math.max(0.4, camera.aspect), 1, 2.7);
+  const dist = birdView.camDistance * aspectFit * (1 + clamp((t.speed - 24) / 70, 0, 0.28));
+  const rise = dist * 0.30;
+  const side = -dist * 0.17;
+  const camTarget = birdScratch.camTarget.set(0, 0, 0)
+    .addScaledVector(f, -dist).addScaledVector(up0, rise).addScaledVector(right, side);
+  const lookTarget = birdScratch.lookTarget.set(0, 0, 0)
+    .addScaledVector(f, 1.9 + t.speed * 0.075).addScaledVector(up0, 0.62).addScaledVector(right, side * 0.55);
+  const roll = t.bank * 0.42;
+  const targetUp = birdScratch.targetUp.copy(up0).multiplyScalar(Math.cos(roll))
+    .addScaledVector(right, Math.sin(roll)).normalize();
+  const fovTarget = BIRD_CAM_BASE_FOV + clamp((t.speed - 18) * 0.45, 0, 16) + t.tuckPower * 3;
+
+  if (!birdView.initialized) {
+    birdView.camOffset.copy(camTarget);
+    birdView.lookOffset.copy(lookTarget);
+    birdView.camUp.copy(targetUp);
+    birdView.fov = fovTarget;
+    birdView.roll = roll;
+    birdView.initialized = true;
+  } else {
+    const sx = Math.max(0.001, dt);
+    birdView.camOffset.lerp(camTarget, 1 - Math.exp(-sx * 9));
+    birdView.lookOffset.lerp(lookTarget, 1 - Math.exp(-sx * 13));
+    birdView.camUp.lerp(targetUp, 1 - Math.exp(-sx * 7)).normalize();
+    birdView.fov += (fovTarget - birdView.fov) * (1 - Math.exp(-sx * 2.6));
+    birdView.roll += (roll - birdView.roll) * (1 - Math.exp(-sx * 6));
+  }
+  birdView.camPos.copy(pos).add(birdView.camOffset);
+  birdView.camLook.copy(pos).add(birdView.lookOffset);
+
+  // Keep the chase camera above the sampled ground/ocean.
+  const camDir = birdView.camPos.clone().normalize();
+  const camGround = field(compiled, camDir.toArray()).surface;
+  const minR = RADIUS + camGround + 1.8;
+  let camR = birdView.camPos.length();
+  if (camR < minR) {
+    birdView.camPos.copy(camDir).multiplyScalar(minR);
+    camR = minR;
+  }
+  worldEye.copy(birdView.camPos);
+  origin.copy(worldEye);
+  camera.position.set(0, 0, 0);
+  camera.up.copy(birdView.camUp);
+  camera.lookAt(forward.copy(birdView.camLook).sub(worldEye));
+  camera.near = BIRD_CAM_NEAR;
+  if (Math.abs(camera.fov - birdView.fov) > 1e-3) {
+    camera.fov = birdView.fov;
+    camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld(true);
+
+  // Pose the raptor relative to the floating origin (world-space physics minus camera origin).
+  updateBirdRigPose(t);
+  birdRig.root.position.copy(pos).sub(origin);
+  const q = t.orientation.quaternion;
+  birdRig.root.quaternion.set(q[0], q[1], q[2], q[3]);
+
+  atmosphere.position.copy(origin).negate();
+  const altitude = worldEye.length() - RADIUS;
+  const camAgl = Math.max(0, camR - (RADIUS + camGround));
+  const sky = clamp(1 - camAgl / 17000, 0, 1);
+  scene.background.set('#040911').lerp(skyColor, sky * 0.65);
+  stars.material.opacity = 0.85 * (1 - sky);
+  atmosphere.visible = altitude > RADIUS * 0.035;
+  for (const o of treeCache.values()) if (o.group) o.group.position.copy(o.t.center).sub(origin);
+}
 
 function updateCamera(dt) {
+  if (mode === 'bird') {
+    updateBirdCamera(dt);
+    return;
+  }
+  if (camera.fov !== 49) {
+    camera.fov = 49;
+    camera.updateProjectionMatrix();
+  }
   if (mode === 'orbit') {
     const d = orbitDirection();
     const min = Math.max(110, field(compiled, d.toArray()).surface + 45);
@@ -887,7 +1268,11 @@ view.addEventListener('pointerdown', e => {
   }
 
   const paint = mode === 'orbit' && e.button === 0 && !e.shiftKey && !rotateTool;
-  gesture = { paint, x: e.clientX, y: e.clientY, dabs: [], pointer: e.pointerId };
+  gesture = { paint, x: e.clientX, y: e.clientY, dabs: [], pointer: e.pointerId, bird: mode === 'bird' };
+  if (mode === 'bird') {
+    birdView.mouseBank = 0;
+    birdView.mousePitch = 0;
+  }
   if (paint) {
     lastHit = getHit(e);
     addDab(lastHit);
@@ -910,6 +1295,9 @@ view.addEventListener('pointermove', e => {
       if (mode === 'orbit') {
         orbitLon -= dx * .005;
         orbitLat = clamp(orbitLat + dy * .005, -Math.PI / 2 + .001, Math.PI / 2 - .001);
+      } else if (mode === 'bird') {
+        birdView.mouseBank = clamp(birdView.mouseBank + dx * .012, -1, 1);
+        birdView.mousePitch = clamp(birdView.mousePitch - dy * .012, -1, 1);
       } else {
         yaw -= dx * .004;
         pitch = clamp(pitch - dy * .004, -1.45, 1.45);
@@ -930,6 +1318,10 @@ function endGesture(e, cancel = false) {
   const g = gesture;
   gesture = null;
   view.classList.remove('drag');
+  if (mode === 'bird') {
+    birdView.mouseBank = 0;
+    birdView.mousePitch = 0;
+  }
   if (!cancel && g.paint && g.dabs.length) {
     const next = { ...world, strokes: [...world.strokes, ...g.dabs] };
     const dirtyCaps = g.dabs.map(s => ({ d: s.d, r: s.r }));
@@ -953,6 +1345,7 @@ view.addEventListener('pointerleave', () => {
 
 function zoom(factor) {
   if (mode === 'orbit') orbitAlt *= factor;
+  else if (mode === 'bird') birdView.camDistance = clamp(birdView.camDistance * factor, BIRD_CAM_MIN, BIRD_CAM_MAX);
   else surveyHeight = clamp(surveyHeight * factor, 3, 60000);
   lastHit = null;
   cursor.visible = false;
@@ -975,28 +1368,59 @@ window.addEventListener('keydown', e => {
     else undoWorld();
     return;
   }
+  if (mode === 'bird' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      setMode('orbit');
+      toast('Back in God view');
+      return;
+    }
+    if (e.code === 'KeyR') {
+      e.preventDefault();
+      if (!e.repeat) relaunchBird(true);
+      return;
+    }
+    if (BIRD_KEYS.has(e.code)) {
+      keys.add(e.code);
+      e.preventDefault();
+      return;
+    }
+  }
   if (mode === 'survey' && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
     keys.add(e.code);
     e.preventDefault();
   }
 });
 window.addEventListener('keyup', e => keys.delete(e.code));
-window.addEventListener('blur', () => {
+function releaseHeldInputs() {
   keys.clear();
+  birdView.mouseBank = 0;
+  birdView.mousePitch = 0;
   if (gesture) {
     gesture = null;
     view.classList.remove('drag');
   }
+}
+window.addEventListener('blur', releaseHeldInputs);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseHeldInputs();
 });
 
-for (const b of $('move-pad').querySelectorAll('button')) {
+for (const b of document.querySelectorAll('.move-pad button')) {
   b.addEventListener('pointerdown', e => {
     try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    if (b.dataset.key === 'KeyR') {
+      if (mode === 'bird') relaunchBird(true);
+      e.preventDefault();
+      return;
+    }
     keys.add(b.dataset.key);
     e.preventDefault();
   });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    b.addEventListener(ev, () => keys.delete(b.dataset.key));
+    b.addEventListener(ev, () => {
+      if (b.dataset.key !== 'KeyR') keys.delete(b.dataset.key);
+    });
   }
 }
 
@@ -1011,6 +1435,7 @@ window.addEventListener('resize', resize);
 
 let prev = performance.now();
 let lastHUD = 0;
+let lastFlightHud = 0;
 let frameMs = 1000 / 60;
 let frame = 0;
 let booted = false;
@@ -1025,9 +1450,17 @@ function tick(now) {
   const fps = 1000 / frameMs;
   frame++;
 
-  updateCamera(dt);
-  terrain.update(worldEye, mode, origin, now);
-  updateTrees(now);
+  if (mode === 'bird') {
+    updateBirdSimulation(dt, now);
+    updateCamera(dt);
+    terrain.update(worldEye, 'survey', origin, now);
+    updateTrees(now);
+    updateFlightHud(now);
+  } else {
+    updateCamera(dt);
+    terrain.update(worldEye, mode, origin, now);
+    updateTrees(now);
+  }
   if (cursor.visible && lastHit && frame % 3 === 0) drawCursor(lastHit);
   renderer.render(scene, camera);
 
@@ -1045,14 +1478,19 @@ function tick(now) {
 
   if (now - lastHUD > 300) {
     lastHUD = now;
-    const d = worldEye.clone().normalize();
-    const sample = field(compiled, d.toArray());
-    const agl = worldEye.length() - RADIUS - sample.surface;
+    const isBird = mode === 'bird';
+    const d = isBird ? V(birdTelemetry.orientation.radialUp) : worldEye.clone().normalize();
+    let agl;
+    if (isBird) agl = birdTelemetry.altitude;
+    else {
+      const sample = field(compiled, d.toArray());
+      agl = worldEye.length() - RADIUS - sample.surface;
+    }
     const a = Math.asin(clamp(d.y, -1, 1)) * 180 / Math.PI;
     const b = Math.atan2(d.x, d.z) * 180 / Math.PI;
     const stats = terrain.stats || {};
     const visibleTiles = stats.visible ?? 0;
-    $('mode-stat').textContent = mode === 'orbit' ? 'God' : 'Survey';
+    $('mode-stat').textContent = mode === 'orbit' ? 'God' : mode === 'survey' ? 'Survey' : 'Bird';
     $('alt-stat').textContent = agl >= 1000 ? (agl / 1000).toFixed(1) + ' km' : Math.max(0, agl).toFixed(0) + ' m';
     $('coord-stat').textContent =
       `${Math.abs(a).toFixed(1)}°${a >= 0 ? 'N' : 'S'} ${Math.abs(b).toFixed(1)}°${b >= 0 ? 'E' : 'W'}`;
@@ -1069,8 +1507,7 @@ resize();
 syncUI();
 updateCamera(0);
 view.className = 'paint';
-$('orbit').classList.add('active');
-$('survey').classList.remove('active');
+syncModeButtons();
 terrain.setWorld(compiled, { dirtyCaps: null });
 const bootTime = performance.now();
 requestAnimationFrame(tick);
@@ -1091,13 +1528,42 @@ window.planetDebug = {
       tiles: t.visible ?? 0,
       cache: t.cache ?? 0,
       trees: treeCount,
+      treesVisible: vegetation.visible,
       radius: RADIUS,
       eye: worldEye.toArray(),
       generator: world.generator,
       pending: t.pending ?? 0,
       resolved: t.resolved ?? undefined,
       workers: t.workers ?? 0,
-      fallback: !!t.fallback
+      fallback: !!t.fallback,
+      bird: {
+        visible: birdRig.root.visible,
+        active: mode === 'bird',
+        position: birdTelemetry.position.slice(),
+        speed: birdTelemetry.speed,
+        kmh: birdTelemetry.speed * 3.6,
+        altitude: birdTelemetry.altitude,
+        verticalSpeed: birdTelemetry.verticalSpeed,
+        headingDeg: birdTelemetry.headingDeg,
+        bankDeg: birdTelemetry.bankDeg,
+        angleOfAttack: birdTelemetry.angleOfAttack,
+        flightPathDeg: birdTelemetry.flightPathDeg,
+        commandedFlightPathDeg: birdTelemetry.commandedFlightPathDeg,
+        lift: birdTelemetry.lift,
+        drag: birdTelemetry.drag,
+        thrust: birdTelemetry.thrust,
+        loadFactor: birdTelemetry.loadFactor,
+        stalled: birdTelemetry.stalled,
+        grounded: birdTelemetry.grounded,
+        crashed: birdTelemetry.crashed,
+        impactSpeed: birdTelemetry.impactSpeed,
+        contactCount: birdTelemetry.contactCount,
+        flapPower: birdTelemetry.flapPower,
+        tuckPower: birdTelemetry.tuckPower,
+        brakePower: birdTelemetry.brakePower,
+        crashPending: !!birdView.crashAt,
+        cameraFov: camera.fov
+      }
     };
   }
 };

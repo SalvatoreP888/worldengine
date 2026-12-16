@@ -28,7 +28,7 @@ The code's base spherical radius is 100000 m. Using `4πr²` and `2πr`, this im
 
 The generator 2 baked grid adds one resolution choice per world: `grid.n` (cells per cube-face edge). The contract accepts 16–192 with a default of 128; the game UI always generates at 128. At n=128 the nominal cube-face cell spacing is `2 × 100000 / 128 = 1562.5 m` (varying slightly on the sphere), which bounds how finely rivers and lakes can be represented.
 
-## Implemented versus intended (v0.4.0 / world generation v2)
+## Implemented versus intended (v0.5.0 / world generation v2 + bird flight)
 
 | System | Current implementation | Later goal |
 |---|---|---|
@@ -39,8 +39,8 @@ The generator 2 baked grid adds one resolution choice per world: `grid.n` (cells
 | Biomes | Generator 2: six continuous-weight land biomes (`forest`, `grass`, `desert`, `snow`, `tundra`, `savanna`) plus `shore`, `ocean`, `lake`; latitude moisture bands, temperature lapse, simplified rain shadow; blended land palette and inland-water colours. Generator 1 keeps four categorical biomes and old thresholds | Ecological simulation, wetness/drainage-driven biome variation, more climate nuance |
 | Vegetation | Stable cell-keyed procedural near-field vegetation with canopy-density variation (`treeDensity`) matching forest colour; generator 2 picks climate-driven `fir` / `pine` / `broadleaf` species with distinct multi-part low-poly models and scatters boulders and shrubs on non-tree cells; excluded from inland water. Generator 1 keeps the original 0.76 occupancy rule and tree look | Distant canopy LOD/impostors, wind/animation, persistent individual changes |
 | God mode | Orbit, zoom, paint, sea level, sun angle, seed/land/style controls, Generate, Random, Blank ocean | Advanced inspection, bookmarks, staged environmental tools |
-| Exploration | Height-following survey camera | Embodied bird flight, landing, then grounded quadruped movement |
-| Collision | Camera elevation follows sampled terrain/water surface; no physics | Verified collision with terrain and nearby obstacles |
+| Exploration | God orbit + height-following survey camera + **Bird mode**: procedural Three.js raptor with force-based glide/flap/tuck/dive/bank/stall physics, chase camera, HUD, mobile touch pad, ocean/terrain splash + auto-relaunch | Landing/perching, optional wind/thermals, then grounded quadruped movement |
+| Collision | Survey camera follows sampled terrain/water surface; bird physics samples `field.surface` once per frame, snaps to 1.2 m clearance and triggers impact/relaunch (no tree or rigid-body collision) | Triangle-accurate landing and collision with nearby obstacles |
 | Persistence | Format **version 2** JSON; localStorage key `living-planet-world-v2` with fallback read of `living-planet-world-v1`; corrupt saves copied to `…-backup` with a visible toast; one manual slot; JSON import/export; 2.5 MB import limit | Autosave, recovery rotation, world slots, player state, bookmarks, further migrations |
 | Generation execution | Generator 2 baking runs synchronously on the main thread behind a loading overlay; terrain tile meshing and tree patch computation run in module Web Workers with revision tags, pending→active swap, and dirty-cap reuse; main-thread fallback if workers fail | Background world baking, cancellation UI, measured hardware budgets |
 | Distribution | Local browser source and standalone builder (multi-module + worker bundle support) | Tested downloadable PC package |
@@ -48,10 +48,11 @@ The generator 2 baked grid adds one resolution choice per world: `grid.n` (cells
 
 The scope matrix is grounded in `project/src/` (`core.mjs`, `v1.mjs`, `grid.mjs`, `gen2.mjs`, `world.mjs`, `terrain-core.mjs`, `terrain.worker.mjs`, `terrain.mjs`, `game.mjs`), `project/index.html`, `project/package.json`, and schemas under `schemas/`. A planned feature is not implemented merely because a previous assistant listed it in a roadmap.
 
-## Explicitly still future (not in v0.4.0)
+## Explicitly still future (not in v0.5.0)
 
-- Bird avatar and walking quadruped; any creature model, animation, or controller.
-- Physics engine, rigid-body collision, triangle-accurate landing, or tree collision.
+- Walking quadruped, bird landing/perching, and any creature beyond the procedural flying raptor.
+- General physics engine, rigid-body collision, triangle-accurate landing, or tree/talon collision (bird flight covers terrain/water clearance + impact only).
+- Weather, thermals, ridge lift, or flocking.
 - Desktop packaging/installer (Electron or otherwise) and platform support promises.
 - Dynamic hydrology from painted strokes: rivers and lakes come only from the baked generated grid. Paint can raise/sink terrain that covers or exposes baked water, but it cannot create a new river network.
 - Dynamic weather, climate change, or erosion applied to edits at runtime (erosion and flow accumulation are generation-time only).
@@ -67,13 +68,13 @@ At the actual scale, forest coverage can represent the forest from orbit. Indivi
 
 ## Player loop and priorities
 
-The existing loop is paint/generate, inspect in God view, descend in survey, modify, save/export, and return. The next major player-facing expansion is a bird that makes traveling through the landscape enjoyable, followed by a grounded animal. Both must use the same world and must handle terrain readiness at transitions.
+The loop is paint/generate, inspect in God view, descend in survey, launch Bird mode to fly through the landscape with real gliding/flapping physics, modify, save/export, and return. Bird flight (v0.5.0) is delivered; landing/perching and a grounded walking animal are the next player-facing expansions. Both must use the same world and must handle terrain readiness at transitions.
 
 Prioritize the following, in order of dependency:
 
 1. Reproducible launch and truthful evidence of rendering and performance.
 2. Terrain continuity, camera/ground agreement, stable editing, and save reliability (world generation v2 addressed parts of this; collision and LOD polish remain).
-3. Enjoyable embodied flight and a safe landing transition.
+3. Bird flight tuning on real hardware, safe landing/perching, and optional weather/thermals.
 4. Walking-animal collision and movement.
 5. Additional terrain/biome variety and creative tools beyond the delivered v2 generator.
 6. Optional caves, weather, dynamic hydrology, and regional ecological experiments.

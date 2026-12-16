@@ -1,12 +1,12 @@
 # 11 — Continuation roadmap and definition of done
 
-The product target remains a downloadable PC game built on Three.js with a fixed 100 km-radius planet, preserving the approved creator/explorer experience and existing v1 worlds. This roadmap tracks what world generation v2 (v0.4.0, 2026-12-15) delivered and what remains.
+The product target remains a downloadable PC game built on Three.js with a fixed 100 km-radius planet, preserving the approved creator/explorer experience and existing v1 worlds. This roadmap tracks what world generation v2 (v0.4.0) and bird flight (v0.5.0, 2026-12-15) delivered and what remains.
 
 ## Phase A — Establish and protect the baseline — **partially complete**
 
 **Delivered in v2:** pinned Three.js 0.160.1 and offline install path retained; source syntax/test commands documented; zero-dependency browser QA harness (`tools/browser/`) with startup smoke + full software-WebGL playthrough covering boot, generation, painting, undo/redo, explore, save/reload, legacy v1 migration, import/export, corrupt-save recovery, and mobile layout; screenshots/reports saved under `QA_TMP_DIR`; generator-1 golden fixtures guard v1 fidelity; baseline archives (`originals/`, `prototype/Living_Planet_v0.1.html`, edition-1 verification records) preserved.
 
-**Remaining:** recorded baseline on named GPU hardware and mainstream browsers (real frame times, memory, visual review of the gen2 shader, lakes/rivers, and tree transitions); manual human playthrough; run full QA on regenerated v2 standalone CDN/offline HTML over HTTP and resolve the `file://` worker fallback (builds were smoke-checked in headless Chrome); update the remaining legacy v1 schema prose. `MANIFEST.json` is already refreshed for handoff edition 4 and the UI header now reads "World forge · 0.4".
+**Remaining:** recorded baseline on named GPU hardware and mainstream browsers (real frame times, memory, visual review of the gen2 shader, lakes/rivers, and tree transitions); manual human playthrough; run full QA on regenerated v2 standalone CDN/offline HTML over HTTP and resolve the `file://` worker fallback (builds were smoke-checked in headless Chrome); update the remaining legacy v1 schema prose. `MANIFEST.json` is refreshed for handoff edition 5 (game 0.5.0) and the UI header reads "World forge · 0.5"; visual review now includes bird glide/flap/bank/close-up shots.
 
 ## Phase B — Make world editing and descent dependable — **partially complete**
 
@@ -14,9 +14,11 @@ The product target remains a downloadable PC game built on Three.js with a fixed
 
 **Remaining:** physical/visual ground clearance and collision contract (LP-03 — sampled height is not triangle collision; survey can pass through trees); land reliably with destination readiness; cross-face/LOD seam and transition polish (geomorph/hysteresis, normal/edge validation, tree pop/impostors); hardware performance budgets and close-range selection/cache tuning (LP-04/LP-11), including further checking survey settle/tree-request timing on hardware; polar heading transport (LP-10); automatic WebGL context recovery or graceful shutdown (LP-13); optional dynamic hydrology if painted terrain should ever create rivers (not delivered).
 
-## Phase C — Embodied bird exploration — not started
+## Phase C — Embodied bird exploration — **flight delivered (v0.5.0); landing & weather remain**
 
-**Work:** visible bird with third-person chase camera, flap/glide/bank states, accessible controls, takeoff/landing on canonical coordinates/terrain. Keep survey camera as diagnostic if useful. Source/license models and animations, record provenance and scale; a procedural prototype may prove controls first.
+**Delivered in v0.5.0:** third-person bird mode entered from God/Explore; procedural 1,980-triangle Three.js raptor (lofted body/head, hooked beak, eyes, talons, banded tail, layered feather wings; shoulder/elbow pivots for flap/glide/tuck/brake pose); pure deterministic SI flight model (gravity, lift/drag/stall, flap thrust, tuck dive, air brake, altitude-thinned air, 60° banked turns with 1/cosφ load, stability-augmented lift trim); chase camera (aspect-aware distance, bank roll, speed FOV, terrain clearance); flight HUD, stall banner, desktop help, keyboard/mouse/touch controls and mobile flight pad; sampled terrain/water impact + splash toast + 1.35 s auto-relaunch; Esc/God handback and world-replace exit; full unit/browser QA evidence. Keep survey camera as diagnostic.
+
+**Remaining:** landing/perching and takeoff transitions with validated landing surfaces; triangle/tree collision; wind, thermals, ridge lift and gusts; named-hardware frame-time/streaming tuning in dense forest (SwiftShader can reach ~1 fps); saved bird position if the product wants persistent re-entry; richer raptor model/close-up polish.
 
 **Done when:** player can choose a location from God view, fly through the actual landscape, approach a valid landing area (waiting for `stats.resolved`/terrain readiness and collision), and return to God view with understandable location; flight cannot outrun collision/terrain readiness unsafely; models/animations do not alter world definition or save identity.
 
@@ -32,11 +34,11 @@ The product target remains a downloadable PC game built on Three.js with a fixed
 
 **Remaining:** named slots/world library; autosave with failure reporting and previous-good snapshot rotation; restore-from-backup UI; multi-tab/conflict handling; bookmarks, player/form position, world time; grid-decode error handling in import; snapshot memory optimization; schema/UI limit alignment.
 
-## Phase F — Richer environments — **partial (world generation v2 delivered)**
+## Phase F — Richer environments — **partial (world generation v2 + procedural bird delivered)**
 
 **Delivered in v2:** generator 2 with exact seed, land fraction target, three styles (continents/archipelago/highlands), domain-warped continents, clustered mountain belts, calibrated land share, thermal erosion, priority-flood hydrology, stream-power carving, lakes and rivers baked into the global grid; procedural detail with inland-water damping; latitude/temperature/moisture climate with simplified rain shadow; six continuous-weight land biomes (snow/tundra/desert/savanna/forest/grass) plus shore/ocean/lake; blended palette with smooth per-fragment rendering; canopy-density-modulated forest colour and occupancy; spatial stroke index; worker terrain/tree pipeline.
 
-**Remaining:** world generation still blocks the main thread during bake (move to worker/cancellable job if needed); grid resolution (~1.56 km at n=128) limits river/lake detail and finer n is not exposed in UI; no dynamic hydrology/erosion after edits, weather, or climate simulation; no ecological simulation, audio, or creature content; caves/overhangs need a non-heightfield representation; distant canopy proxies and tree species are still coarse.
+**Remaining:** world generation still blocks the main thread during bake (move to worker/cancellable job if needed); grid resolution (~1.56 km at n=128) limits river/lake detail and finer n is not exposed in UI; no dynamic hydrology/erosion after edits, weather, or climate simulation; no ecological simulation, audio, weather/thermals/wind, or ground creatures; caves/overhangs need a non-heightfield representation; distant canopy proxies remain absent and bird flight contact is sampled-surface only.
 
 ## Phase G — Desktop delivery — not started
 
@@ -54,7 +56,7 @@ The product target remains a downloadable PC game built on Three.js with a fixed
 6. Return to God mode and alter a small feature.
 7. Save, close the game, reopen it (or reload the browser), and revisit the same altered place.
 
-Current progress toward it: steps 1–3 (with survey-camera "Explore" instead of a bird) and 6–7 at browser-save level work; steps 4–5 await bird, collision, and walking-animal work. Evidence should include saved fixture, landmarks/stable IDs, before/after captures, console state, and measured performance conditions.
+Current progress toward it: steps 1–4 (God/Explore selection and Bird flight; landing required for step 5), and 6–7 at browser-save level work; step 5 (land + walk) awaits landing collision and walking-animal work. Evidence should include saved fixture, landmarks/stable IDs, before/after captures, console state, and measured performance conditions.
 
 ## Per-change handoff record
 

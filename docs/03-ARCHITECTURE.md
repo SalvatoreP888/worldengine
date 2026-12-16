@@ -1,4 +1,4 @@
-# Architecture — Living Planet v0.4.0 (world generation v2)
+# Architecture — Living Planet v0.5.0 (world generation v2 + bird flight)
 
 This document describes the canonical source in `project/`. The stack is **Three.js 0.160.1, a fixed 100,000 m radius planet, vanilla JavaScript ES modules, and module Web Workers**. It is not TypeScript, Vite, React, Unreal, Electron, WebGPU, or a finished animal game. All implementation statements refer to the code under `project/src/`; proposed changes are explicitly marked as future work.
 
@@ -6,22 +6,24 @@ This document describes the canonical source in `project/`. The stack is **Three
 
 | File | Responsibility | Useful entry points |
 |---|---|---|
-| `project/package.json` | Version `0.4.0`, pinned `three@0.160.1`, `start`/`test` scripts | `scripts.start`, `scripts.test` |
+| `project/package.json` | Version `0.5.0`, pinned `three@0.160.1`, `start`/`test` scripts | `scripts.start`, `scripts.test` |
 | `project/server.mjs` | Loopback static HTTP dev server | `PORT` |
-| `project/index.html` | DOM: viewport, top actions, creator panel (brushes, seed/land/style controls, sea/sun, undo/redo), HUD, move pad, loading overlay, import map | `#seed`, `#random-seed`, `#land`, `#style`, `#generate`, `#blank`, `#loading` |
+| `project/index.html` | DOM: viewport, top actions, creator panel (brushes, seed/land/style controls, sea/sun, undo/redo), HUD, flight HUD/stall banner/help, move pad, bird touch pad, loading overlay, import map, inline SVG icon/logo sprite (24 symbols) | `#seed`, `#random-seed`, `#land`, `#style`, `#generate`, `#blank`, `#loading`, `#bird`, `#flight-hud`, `#stall-banner`, `#bird-pad` |
 | `project/src/core.mjs` | Constants (`RADIUS=100000`, `VERSION=2`, `GENERATOR=2`), clamp/mix/smooth/unit/dot, `hash`/`noise`/`fbm`, cube-face addressing (`faceDirection`, `faceUV`, `faceIndex`, `tileBounds`), `normalizeDirection`, base64, `slerpDirection` | pure math/shared helpers |
 | `project/src/v1.mjs` | Locked legacy generator 1 evaluator: original field, colour, trees, compile | `field`, `terrainColor`, `treeAt`, `compileWorld` |
 | `project/src/grid.mjs` | Generator-2 grid topology (neighbours, duplicate sync), raw recipe, land calibration, thermal erosion, priority-flood + flow accumulation + stream-power carving, lakes/rivers, `u16q` encode/decode, bilinear `sampleGrid` | `generateGrid`, `encodeGrid`, `decodeGrid`, `sampleGrid`, `buildNeighbors` |
-| `project/src/gen2.mjs` | Generator-2 evaluation: grid + detail + water damping, spatial stroke index, strokes, climate/rain shadow, continuous `landWeights`, biome classification, `terrainColorV2`, `treeDensity`, `treeAtV2` | `fieldV2`, `terrainColorV2`, `treeAtV2`, `buildStrokeIndex`, `treeDensity` |
-| `project/src/world.mjs` | Public world facade: constants, `newWorld`, `generateWorld`, `makeStroke`, `compileWorld`, dispatching `field`/`terrainColor`/`treeAt`, `validateWorld`, grid validation | renderer-independent API |
-| `project/src/terrain-core.mjs` | Pure tile geometry data (`TILE_N = 32`: 33×33 samples + 128 skirt vertices = 1217 vertices, 6912 indices): `tileDesc`/`rootTiles`, `buildTileData` (positions, colours, indices, analytic normals, gen2 colour attributes), `buildTreePatchData`, `createTileBounds`, `tilesIntersectCaps` | shared by worker, fallback, tests |
+| `project/src/gen2.mjs` | Generator-2 evaluation: grid + detail + water damping, spatial stroke index, strokes, climate/rain shadow, continuous `landWeights`, biome classification, `terrainColorV2`, `treeDensity`, `treeAtV2`, `classifyTreeKind`, `cellScatterV2` | `fieldV2`, `terrainColorV2`, `treeAtV2`, `buildStrokeIndex`, `treeDensity` |
+| `project/src/world.mjs` | Public world facade: constants, `newWorld`, `generateWorld`, `makeStroke`, `compileWorld`, dispatching `field`/`terrainColor`/`treeAt`/`scatterAt`, `validateWorld`, grid validation | renderer-independent API |
+| `project/src/terrain-core.mjs` | Pure tile geometry data (`TILE_N = 32`: 33×33 samples + 128 skirt vertices = 1217 vertices, 6912 indices): `tileDesc`/`rootTiles`, `buildTileData` (positions, colours, indices, analytic normals, gen2 colour attributes), `buildTreePatchData` (trees + rocks + bushes), `createTileBounds`, `tilesIntersectCaps` | shared by worker, fallback, tests |
 | `project/src/terrain-material.mjs` | Materials: legacy vertex-colour `MeshStandardMaterial` and generator-2 per-fragment colour shader material (`createGen2Material(sea)`) | shader injection through `onBeforeCompile` |
 | `project/src/terrain.worker.mjs` | Module worker: `world`/`build`/`trees` messages, compiles world per revision, transfers tile buffers and tree lists | `handleWorld`, `handleBuild`, `handleTrees` |
 | `project/src/terrain.mjs` | `TerrainManager`: quadtree selection, worker pool, revision-tagged pending→active swap, dirty-cap geometry reuse, material choice per revision, off-thread tree requests, main-thread fallback, stats | `setWorld`, `update`, `requestTreePatch`, `visibleMeshes`, `stats`, `dispose` |
 | `project/src/tree-assets.mjs` | Procedural low-poly vegetation and ground-prop asset library: fir (flared trunk + seven drooping jagged bough whorls), pine (curved stem + flat umbrella pads), broadleaf (forked trunk + clustered canopy lobes), bush and boulder geometries; all merged vertex-coloured non-indexed meshes sharing one flat-shaded `MeshStandardMaterial` | `getTreeAssets`, `buildFirGeometry`, `buildPineGeometry`, `buildBroadleafGeometry`, `buildBushGeometry`, `buildRockGeometry` |
-| `project/src/game.mjs` | Three.js scene, lighting (sun + cool fill), hero atmosphere/star field, cameras, input/editing, generator controls, per-species tree instancing, saves/import/export, UI wiring, loading overlay, `window.planetDebug` | `replaceWorld`, `generateFromSeed`, `updateTrees`, `tick` |
-| `project/src/style.css` | Compact creator UI, generator control styles, responsive rules | `.panel`, `.status`, `.seed-row`, `.field-row`, `.hide` |
-| `project/tests/` | Node tests: `world`, `gen2`, `grid`, `terrain`, `tree-assets`, `v1-golden` (+ `v1-golden.json`) | see doc 10 |
+| `project/src/bird-flight.mjs` | Pure deterministic Planet-centred bird-flight physics (no Three.js/DOM/storage): 3.6 kg / 2.1 m wingspan / 0.62 m² raptor, gravity, `½ρV²SCL(α)` lift with stall branch, induced/parasitic/stall drag, flap thrust, tuck/brake, stability-augmented lift trim, air density vs altitude, surface callback contact, telemetry | `BIRD_LIMITS`, `airDensity`, `aeroCoefficients`, `createBirdFlight`, `BirdFlight` (`step`, `telemetry`, `reset`) |
+| `project/src/bird-assets.mjs` | Procedural Three.js raptor asset library and articulated rig: lofted body/head, hooked beak, glossy eyes, tucked talons, fanned banded tail, layered wing coverts/secondaries/primaries; cached vertex-coloured feather/keratin/eye materials; 1,980 triangles | `getBirdAssets`, `createBird`, `buildBird*Geometry` |
+| `project/src/game.mjs` | Three.js scene, lighting (sun + cool fill), hero atmosphere/star field, God/Explore/Bird modes and chase camera, bird simulation glue/HUD/crash relaunch/touch pad, input/editing, generator controls, per-species tree + prop instancing, saves/import/export, UI wiring, loading overlay, `window.planetDebug` | `replaceWorld`, `generateFromSeed`, `updateTrees`, `setMode`, `enterBirdMode`, `updateBirdSimulation`, `updateBirdCamera`, `updateFlightHud`, `tick` |
+| `project/src/style.css` | Compact creator UI, generator control styles, flight HUD/stall banner/help/touch-pad styles, responsive rules | `.panel`, `.status`, `.seed-row`, `.field-row`, `.hide`, `.flight-hud`, `.stall-banner`, `.bird-pad` |
+| `project/tests/` | Node tests (8 files, 73 tests): `world`, `gen2`, `grid`, `terrain`, `tree-assets`, `bird-flight`, `bird-assets`, `v1-golden` (+ `v1-golden.json`) | see doc 10 |
 | `prototype/Living_Planet_v0.1.html` | Preserved original single-file distribution (v0.1 code, CDN Three.js) | historical |
 
 The `project/` sources are the maintainable implementation. Standalone HTML files are distribution snapshots produced by `tools/build-standalone.mjs`; edits there do not update the source and vice versa.
@@ -46,7 +48,11 @@ compileWorld(world) ─── generator 1 ──▶ v1.compileWorld (strokes + e
    │      pending revision → atomic swap → active meshes
    │
    ├── tree requests: TerrainManager.requestTreePatch(tile) ──▶ workers buildTreePatchData
-   │      ◀── { d, h, size, shade } lists → game.mjs InstancedMesh groups
+   │      ◀── { trees, rocks, bushes } lists → game.mjs InstancedMesh groups
+   │
+   ├── bird mode: bird-flight.step(dt, input, { surface: dir => field(compiled, dir).surface, seaLevel: world.sea })
+   │      planet-centred Float64 p/v → telemetry orientation/AGL/stall → bird-assets rig + chase camera
+   │      render at p − origin; trees/terrain continue streaming around the chase eye (mode passed as 'survey')
    │
    └── picking/sampling/HUD use compiled via field(...); planetDebug exposes state
 ```
@@ -71,11 +77,12 @@ compileWorld(world) ─── generator 1 ──▶ v1.compileWorld (strokes + e
 ### Transient application state (not persisted)
 
 - Orbit/survey camera position, orientation, altitude, current mode, held keys.
+- Bird mode state: `birdFlight` planet-centred position/velocity/bank/controls, `birdTelemetry`, chase camera offsets/distance, mouse steering, crash countdown, last bird HUD values (ephemeral; never saved).
 - Sun angle, brush tool/radius/strength, Rotate toggle, panel visibility, renderer settings.
 - Seed/Land/Style control values before Generate/Blank ocean writes them into a world.
 - Undo/redo stacks (in-memory snapshots; up to 35), uncommitted gestures.
 - Terrain/tree caches, worker jobs, pending revisions, frame counters, HUD values.
-- Bird/animal entities, object-removal exceptions, ecology, bookmarks (do not exist yet).
+- Walking-animal entities, landing/perching, object-removal exceptions, weather/thermals, ecology, bookmarks (do not exist yet).
 
 **Source:** `game.mjs` module state, `save`, `exportWorld`, `setMode`, `syncUI`.
 
@@ -105,7 +112,7 @@ Planet maths runs in JS doubles; vertex buffers are float32. Positive Y is north
 1. `index.html` builds the DOM (including new `#seed`, `#random-seed`, `#land`, `#style` controls) and imports `src/game.mjs` via the import map (`three` → local `node_modules/three/build/three.module.js`). Import failures are written into `#loading-msg`/`#loading-error`.
 2. `readStoredWorld()` reads `living-planet-world-v2`; if absent, reads legacy `living-planet-world-v1`; parses and validates through `validateWorld` (v1 input becomes canonical v2 generator 1). On failure it copies raw text to `<key>-backup` and returns a fresh v2 blank world (`newWorld()`) plus a boot toast.
 3. `compileWorld(world)` builds derived data and undo/redo stacks start empty.
-4. Scene, renderer, lights, atmosphere, stars, cursor, `planet`/`vegetation` groups, and `new TerrainManager({ group: planet })` are created. Workers are module workers from `terrain.worker.mjs` (or injected `createWorker`); default count is `clamp(hardwareConcurrency − 1, 1, 4)`, max 16. If `globalThis.__LP_WORKER_SOURCE__` is a non-empty string (standalone HTML builder), a Blob URL module worker is created from that embedded source; otherwise the relative module URL is used.
+4. Scene, renderer, lights, atmosphere, stars, cursor, `planet`/`vegetation` groups, `getBirdAssets`/`createBird()` rig (hidden), pure `createBirdFlight()` state, and `new TerrainManager({ group: planet })` are created. Workers are module workers from `terrain.worker.mjs` (or injected `createWorker`); default count is `clamp(hardwareConcurrency − 1, 1, 4)`, max 16. If `globalThis.__LP_WORKER_SOURCE__` is a non-empty string (standalone HTML builder), a Blob URL module worker is created from that embedded source; otherwise the relative module URL is used.
 5. Event handlers are wired; `resize()`, `syncUI()`, `updateCamera(0)` establish initial state.
 6. `terrain.setWorld(compiled, { dirtyCaps: null })` starts a full revision (revision 1) with the legacy or gen2 material chosen from the world.
 7. `tick` starts via `requestAnimationFrame`; the loading overlay hides when `terrain.stats.visible > 0` (or after 8 s) and then shows any boot toast.
@@ -117,13 +124,13 @@ Planet maths runs in JS doubles; vertex buffers are float32. Positive Y is north
 1. Schedule next animation frame.
 2. Compute `rawDt = max(0.0001, (now − prev)/1000)`; simulation `dt = clamp(rawDt, 0.001, 0.05)`.
 3. Update displayed FPS from `frameMs = 0.8·frameMs + 0.2·min(rawDt, 2)·1000` (unclamped frame interval up to a 2 s cap; LP-07 fix).
-4. `updateCamera(dt)` — advance orbit/survey camera, compute `origin = worldEye`, position camera at zero, move atmosphere/stars/tree groups.
-5. `terrain.update(worldEye, mode, origin, now)` — update eye/origin/mode; mark selection dirty on camera change; run selection when dirty and interval elapsed (50 ms fast cadence in survey/camera-changing/unresolved states, 180 ms otherwise); dispatch queued tile jobs to idle workers; process bounded main-thread fallback queue; attempt pending→active swap; prune caches; reposition active meshes to `center − origin`.
-6. `updateTrees(now)` — throttled to 140 ms; selects nearby level-10 tree patches, requests missing patches from workers when terrain is settled (`pending === 0 && resolved`), builds/removes instanced groups, counts trees.
+4. In Bird mode, `updateBirdSimulation(dt, now)` first: step physics with keyboard/drag input and `{ surface: birdSurface, seaLevel: world.sea }`; on contact freeze for 1.35 s, toast splash/crash/touchdown and relaunch in a safe glide. Then `updateCamera(dt)`: advance orbit/survey camera, or for Bird smooth chase-camera offsets relative to the bird, clamp above sampled terrain, set speed FOV + bank roll, pose the procedural raptor at `birdPosition − origin`, and compute `origin = worldEye`; atmosphere/stars/tree groups follow.
+5. `terrain.update(worldEye, modeForTerrain, origin, now)` — `modeForTerrain` is `'survey'` for both Explore and Bird (local-height correction/fast selection) and `'orbit'` for God view; update eye/origin/mode; mark selection dirty on camera change; run selection when dirty and interval elapsed (50 ms fast cadence in survey/camera-changing/unresolved states, 180 ms otherwise); dispatch queued tile jobs to idle workers; process bounded main-thread fallback queue; attempt pending→active swap; prune caches; reposition active meshes to `center − origin`.
+6. `updateTrees(now)` — throttled to 140 ms; selects nearby level-10 tree patches (in Bird mode height = bird AGL and focus is biased ~0–520 m ahead of the bird along its flight direction, converted to radians), requests missing patches from workers when terrain is settled (`pending === 0 && resolved`), builds/removes instanced groups, counts trees + scatter props.
 7. Rebuild brush ring every third frame when the cursor is active.
 8. `renderer.render(scene, camera)`.
 9. First time terrain is visible (or after 8 s boot timeout), hide loading overlay and show boot toast.
-10. Every 300 ms update HUD: mode, altitude above sampled surface, lat/lon, tile count (+ tree count when visible), FPS, save status.
+10. Every 300 ms update HUD: mode (`God`/`Survey`/`Bird`), altitude above sampled surface, lat/lon, tile count (+ tree count when visible), FPS, save status. In Bird mode every 80 ms also update the flight HUD (km/h, AGL, vario, heading, wing mode/flap %, load-factor bar) and toggle the stall banner.
 
 World generation (**Generate/Random**) is separate from the frame loop: it runs synchronously on the main thread after a one-frame loading overlay (`nextPaint()`), so the UI is blocked for the duration of the bake (tests measured roughly 0.3–0.4 s for default n=128 in Node; browser timings vary).
 
@@ -155,6 +162,7 @@ World generation (**Generate/Random**) is separate from the frame loop: it runs 
    - sets `world = next`, `compiled = compileWorld(next)`;
    - clears tree cache and sets `treesPending = true` (hides vegetation until terrain swap);
    - calls `terrain.setWorld(compiled, { dirtyCaps })`;
+   - if currently in Bird mode, exits to God view via `setMode('orbit')` before syncing;
    - `syncUI()` (name, seed, land, style, undo/redo disable, world-state) and `saveStatus = 'Unsaved changes'`.
 5. Old active terrain stays visible while the pending revision builds. On swap, `onTerrainSwap()` sets `treesPending = false` and clears trees; `updateTrees` then requests tree patches for the new revision.
 6. Generate, Random, Blank ocean, import, and sea-level changes use the same `replaceWorld` path (with `dirtyCaps: null`); Generate/Blank show toast and loading overlay as appropriate. Undo/redo push the current world onto the opposite stack and call `replaceWorld(snapshot, { record: false })` (full rebuild).
@@ -186,7 +194,10 @@ planetDebug.sample([0, 0, 1])
 // Normalizes the direction and returns the authoritative field sample (gen1: 6 keys; gen2: + water).
 
 planetDebug.stats()
-// { mode, tiles, cache, trees, radius, eye, generator, pending, resolved, workers, fallback }
+// { mode, tiles, cache, trees, treesVisible, radius, eye, generator, pending, resolved, workers, fallback, bird }
+// bird = { visible, active, position, speed, kmh, altitude, verticalSpeed, headingDeg, bankDeg, angleOfAttack,
+//          flightPathDeg, commandedFlightPathDeg, lift, drag, thrust, loadFactor, stalled, grounded, crashed,
+//          impactSpeed, contactCount, flapPower, tuckPower, brakePower, crashPending, cameraFov }
 ```
 
 - `tiles` = selected visible active patches; `cache` = active + pending cache entries; `trees` = currently loaded nearby tree count (0 while pending); `eye` = canonical planet-centred metres.
@@ -200,7 +211,7 @@ planetDebug.stats()
 3. New worker job types must follow the existing pattern: revision-tagged `world` first, monotonic revision checks in worker and main thread, transferable buffers, stale results ignored, main-thread fallback bounded.
 4. Terrain material changes for gen2 should update both `terrainColorV2` (CPU/test reference) and `terrain-material.mjs` GLSL (GPU), plus `tests/terrain.test.mjs`.
 5. Dirty-region reuse currently assumes an edit's influence is confined to its dab caps; edits with broader side effects (e.g. dynamic hydrology, sea-level change) must pass `dirtyCaps: null` or extend the dependency model.
-6. Physics/creature controllers should consume canonical `field` samples plus validated local collision meshes, not render meshes alone. Terrain readiness can use `stats.resolved` / `onSwap`.
-7. Persistence extensions (camera, bookmarks, simulation state) need explicit versioning and tests; do not store derived terrain/tree/Three.js objects.
+6. Physics/creature controllers should consume canonical `field` samples plus validated local collision meshes, not render meshes alone. Bird flight demonstrates the pattern: pure planet-centred state with a `surface(dir)` callback, deterministic substeps, no Three.js imports; its renderer adapter lives in `game.mjs`/`bird-assets.mjs`. Terrain readiness can use `stats.resolved` / `onSwap`.
+7. Persistence extensions (camera, bird pose, bookmarks, simulation state) need explicit versioning and tests; do not store derived terrain/tree/Three.js objects. Flight state is deliberately ephemeral in v0.5.0.
 
 Before any major refactor, preserve generator-1 golden compatibility, example worlds, and the existing deterministic tests. Code existence and CPU tests do not establish visual LOD quality, continuous collision, or hardware performance.

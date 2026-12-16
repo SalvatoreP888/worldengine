@@ -2,12 +2,12 @@
 
 ## 1. Evidence boundaries
 
-- **CPU unit tests** (`project/tests/*.test.mjs`) run in Node without Three.js or a GPU and establish world/grid/gen2/terrain-core/v1-invariant behavior. They do not render WebGL.
+- **CPU unit tests** (`project/tests/*.test.mjs`) run in Node without a GPU. World/grid/gen2/terrain-core/flight tests need no Three.js; tree-assets and bird-assets import the installed pinned Three.js to build/inspect geometries and rigs. They establish world/grid/gen2/terrain-core/v1-invariant and flight-physics behavior but do not render WebGL.
 - **Browser QA harness** (`tools/browser/`, `tools/qa/`) drives real headless Chrome over the DevTools Protocol with **software WebGL (SwiftShader)**. It verifies module/worker loading, DOM controls, rendering presence, input, storage, file upload/download, and absence of blank terrain frames in that environment. It is not a hardware GPU benchmark or a manual human playthrough.
 - **Example checker** (`tools/check-examples.mjs`) validates the three fixtures through the runtime importer and CPU determinism; it is not a browser or JSON Schema validator.
 - **Baseline records** under `verification/` (edition 1) remain evidence of the v0.1 handoff checks; the appended v2 section records December 2026 runs.
 
-Observed in this workspace (see `verification/VERIFICATION-REPORT.md` for details and final numbers): Node v24.18.0, **54 passing unit tests in 6 files**, example checker passed, and the browser playthrough run on headless Chrome with SwiftShader. Re-run the commands yourself; counts may grow if follow-up tests are added.
+Observed in this workspace (see `verification/VERIFICATION-REPORT.md` for details and final numbers): Node v24.18.0, **73 passing unit tests in 8 files**, example checker passed, `smoke.mjs --new-ui` passed, browser playthrough **50/50** on headless Chrome with SwiftShader, and `visual-review.mjs` captured bird glide/flap/bank/close-up screenshots with zero console errors. Re-run the commands yourself; counts may grow if follow-up tests are added.
 
 ## 2. Reproduce the checks
 
@@ -22,16 +22,17 @@ From the repository root:
 
 ```powershell
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/check-examples.mjs
-& 'C:\Users\sal\.unsloth\node\node.exe' tools/verify-handoff.mjs      # verifies the regenerated edition-4 MANIFEST.json
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/verify-handoff.mjs      # verifies the regenerated edition-5 MANIFEST.json
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/browser/smoke.mjs --new-ui
 & 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/worldgen-playthrough.mjs
+& 'C:\Users\sal\.unsloth\node\node.exe' tools/qa/visual-review.mjs
 ```
 
 Syntax checks:
 
 ```powershell
-foreach ($f in 'core','v1','grid','gen2','world','terrain-core','terrain-material','terrain.worker','terrain','game') {
+foreach ($f in 'core','v1','grid','gen2','world','terrain-core','terrain-material','terrain.worker','terrain','tree-assets','bird-flight','bird-assets','game') {
   & 'C:\Users\sal\.unsloth\node\node.exe' --check "project/src/$f.mjs"
 }
 & 'C:\Users\sal\.unsloth\node\node.exe' --check project/server.mjs
@@ -39,7 +40,7 @@ foreach ($f in 'core','v1','grid','gen2','world','terrain-core','terrain-materia
 
 Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\chrome.exe` (or `LP_CHROME`), `project/node_modules/three` installed, Node 24 built-ins. Default QA output: `C:\Users\sal\AppData\Local\Temp\opencode\lp-qa\`; playthrough screenshots/report in `…\playthrough\`. Each run uses a fresh temporary profile and spawns/kills its own server and Chrome.
 
-## 3. Unit test inventory (6 files, 54 tests as of this writing)
+## 3. Unit test inventory (8 files, 73 tests as of this writing)
 
 ### `project/tests/world.test.mjs` — 10 tests (generator-2 defaults unless stated)
 
@@ -125,13 +126,42 @@ Browser QA requirements: Chrome at `C:\Program Files\Google\Chrome\Application\c
 | `bush and rock ground-prop assets are compact deterministic low-poly meshes` | Bounds, vertex budgets, green bush / stone-grey rock colour dominance, deterministic rock rebuild |
 | `getTreeAssets caches the rebuilt asset family and shared flat-shaded material` | Cached fir/pine/broadleaf/bush/rock geometries, `MeshStandardMaterial` vertexColors/flatShading, legacy conifer alias |
 
+### `project/tests/bird-flight.test.mjs` — 14 tests (pure physics, no browser)
+
+| Test | Coverage / asserted behavior |
+|---|---|
+| `gravity pulls a stalled bird toward the planet and builds airspeed` | Zero-speed free fall: Δv = g·t, drop = ½gt², vario, near-zero lift/drag at stall, thrust 0, stalled flag, then continued acceleration |
+| `neutral trim settles into a stable glide trading height for speed` | Neutral 8 s glide from 16 m/s: no stall/crash, sink 1.6 m/s, speed 14–32, L/D > 6, load ≈ cosγ, lift ≈ W cosγ |
+| `flapping adds thrust, accelerates flight and coasts back down when released` | Space flap 3 s: thrust > 4 N, flapPower > 0.9, speed > glide + 4 m/s; releasing thrust fades and speed drops |
+| `climbing with flapping gains real altitude` | W+Space 3.5 s: altitude gain > 4 m, vario > 0.3, speed > 10, commanded path > 10°, AoA between trim/2 and stall, not stalled |
+| `holding a climb without flapping bleeds speed until the wing stalls` | W alone: brief climb, then stall flag, negative vario, speed < 12; S+Space recovers speed and clears stall |
+| `pulling up without speed stalls, then a dive with flapping recovers control` | Starting at 9 m/s + W: stalls and sinks; S+Space: stall clears, speed +3, altitude safe |
+| `banking rolls into a real turning arc and auto-levels on release` | D held: bank 50–61°, heading turns right, sink from banked lift, speed > 13; release levels within 3°; A turns left |
+| `diving and tucking trade height for speed, with tuck reducing drag` | S dive vs S+Shift tuck: tuck drag < dive, speed > dive + 0.3, dive > glide + 5, tuck > 1.4×18, altitude drop > 25 m, vario < −4 |
+| `aerodynamic coefficients grow lift, stall past the critical angle and split drag` | Linear CL, stall collapse > 0.9 severity and CD ×3, negative-alpha stall, induced/parasitic split exact, tuck CD/area down, brake CD/area up |
+| `air thins with altitude and cuts lift at high elevation` | Density exp formula (8,500 m = ρ0/e); at 8,500 m/12 m/s trim needs higher AoA, stalls and gives < 85% lift vs sea level |
+| `terrain contact snaps to clearance, records a crash and never tunnels` | Steep 60 m/s dive onto surface=100: unit callback dirs, first contact grounded/crashed/impact > 5, altitude ≥ 1.2, stays above surface for 1 s, contact count grows |
+| `invalid input or a failing terrain callback leaves the flight state untouched` | Negative dt RangeError, NaN/string inputs TypeError, missing surface TypeError, throwing callback propagates and state JSON unchanged, frozen valid input works |
+| `flight is deterministic, frame-rate consistent and orientation stays orthonormal at the poles` | 5 s scripted inputs: identical telemetry; orthonormal left/up/forward + left×up=forward; unit quaternion; 1/60 vs 1/120 within 0.05 m/s & 0.2 m; pole all-finite and heading 0–360 |
+| `reset relaunches cleanly after a crash` | After contact, reset clears crashed/grounded/contacts, restores 500 m/24 m/s/bank 0 and spawns along requested forward vector |
+
+### `project/tests/bird-assets.test.mjs` — 5 tests (Three.js geometry/rig, no browser)
+
+| Test | Coverage |
+|---|---|
+| `getBirdAssets caches the geometry family and feather, keratin and eye materials` | Cached 8 geometries, material properties (feather vertexColors/flatShading/DoubleSide/roughness ≥ 0.7, keratin roughness < 0.6, eye < 0.3), triangleCount 700–3000 equals geometry sum + second eye |
+| `bird body, head and hooked beak are detailed, deterministic low-poly volumes` | Finite non-indexed positions/unit normals/colours, body/head/beak bounds, narrowing hooked tip, golden base + dark tip, deterministic rebuild, budgets |
+| `wings are mirrored two-metre raptor wings with layered feathers and dark primaries` | Left/right mirrored counts/positions, span > 0.9 m each side, chord 0.35–0.8 m, dark primary and warm plumage fractions, triangles 250–900, deterministic rebuild |
+| `tail fan, feet and talons add layered silhouette detail` | Tail length/width/flatness/budget, feet talon budget, > 50% golden colour, eye geometry bounds/budget |
+| `createBird builds an articulated rig and poses flap, glide, tuck, brake and dispose` | Hierarchy/positions, glide dihedral symmetry, up/down flap peaks, lagging wrists, tuck sweep/fold/tail narrowing, brake tail fan, head counter-bank, shared geometry, independent rigs, iterative dispose |
+
 ## 4. Browser QA scripts
 
 ### `tools/browser/smoke.mjs`
 
 Boots page (starts `project/server.mjs` on free port unless `--url`), waits for `#loading` hidden, `window.planetDebug`, and tiles > 0; checks WebGL canvas size/context, captures `01-start.png`, checks screenshot brightness, collects console/exceptions/log errors, exits non-zero on failure. `--new-ui` reports presence/properties of `#seed`, `#land`, `#style`, `#random-seed`, `#land-out` (report-only). Benign favicon 404 and SwiftShader ReadPixels warnings are ignored as failures but counted.
 
-### `tools/qa/worldgen-playthrough.mjs` (39 checks)
+### `tools/qa/worldgen-playthrough.mjs` (50 checks)
 
 Scenario sections:
 
@@ -147,16 +177,16 @@ Scenario sections:
 - **J. Import/undo** (4): v2 generated file (seed 99, highlands, grid 64) imports; invalid file shows `Unsupported…` toast and preserves world; legacy v1 file imports as generator 1; Undo restores seed 99.
 - **K. Export** (1): clicking Export downloads `Imported-Test.planet.json`, file parses and passes `validateWorld`, seed 99/grid 64.
 - **L. Corrupt local save recovery** (1): corrupt `living-planet-world-v2` string is copied to `living-planet-world-v2-backup`, fresh blank world boots, toast visible.
-- **M. Responsive layout** (2): at 390×780 Tools toggle visible and clicking collapses panel; screenshot.
-- **Errors** (1): no console/page errors across the whole session.
+- **L2. Bird flight** (9): Bird button enters `bird` mode with HUD, 3D bird visible, panel hidden; Space+W produces thrust > 4 N, flapPower > 0.85, vario > 1.2 m/s and > 1 m altitude gain; HUD speed/vario/mode fresh; D banks > 35° and heading turns; S+Shift tucks, descends and accelerates; ocean impact > 5 m/s sets crashPending/contactCount with Splash/Crash/Touchdown toast at ≤ 1.3 m; auto-relaunch at 170 m/26 m/s clears crash flags and toasts; R relaunches on demand; Escape restores God view, panel, mode label and byte-identical world.
+- **M. Responsive layout** (4): at 390×780 Tools toggle visible and clicking collapses panel; Bird HUD/help/pad/status rectangles do not overlap (`hud=106–153, pad=539–658, statusTop=668`); screenshot `13-mobile-bird.png`; synthetic touch pointerdown on Bird-pad Flap drives `flapPower > 0.6`.
 
-The playthrough writes `playthrough\report.json` (`ok`, `passed`, `failed`, `checks`, `screenshots`) and PNGs `00-blank.png`, `01-seed17.png`, `02-seed17-zoom.png`, `03-painted.png`, `04-sea200.png`, `05-survey.png`, `06-survey-forest.png`, `07-archipelago.png`, `08-highlands.png`, `09-reloaded.png`, `10-legacy-painted.png`, `11-imported.png`, `12-mobile.png`.
+The playthrough writes `playthrough\report.json` (`ok`, `passed`, `failed`, `checks`, `screenshots`) and PNGs `00-blank.png`, `01-seed17.png`, `02-seed17-zoom.png`, `03-painted.png`, `04-sea200.png`, `05-survey.png`, `06-survey-forest.png`, `07-archipelago.png`, `08-highlands.png`, `09-reloaded.png`, `10-legacy-painted.png`, `11-imported.png`, `12-bird-entry.png`, `12b-bird-flight.png`, `12c-bird-bank.png`, `12d-bird-splash.png`, `12e-bird-relaunched.png`, `12-mobile.png`, `13-mobile-bird.png`.
 
 ### `tools/qa/visual-review.mjs` (art review)
 
-Generates screenshots under `QA_TMP_DIR\visual-review\` and records console errors in `errors.json`: seed 17 overview (`01-seed17-overview.png`), sun-angle 215° terminator/atmosphere (`02-seed17-sun215.png`), coast zoom (`03-seed17-zoom.png`), seed 42 archipelago (`04-archipelago.png`), seed 2026 highlands overview + highest-peak zoom (`05-highlands.png`, `05b-highlands-zoom.png`), daylight forest survey descent (`06-forest-survey.png`), canopy-level asset close-up (`06b-forest-close.png`), higher forest view (`07-forest-higher.png`) and mobile layout (`08-mobile.png`). It asserts nothing itself; screenshots are inspected manually and the script prints any collected page errors.
+Generates screenshots under `QA_TMP_DIR\visual-review\` and records console errors in `errors.json`: seed 17 overview (`01-seed17-overview.png`), sun-angle 215° terminator/atmosphere (`02-seed17-sun215.png`), coast zoom (`03-seed17-zoom.png`), seed 42 archipelago (`04-archipelago.png`), seed 2026 highlands overview + highest-peak zoom (`05-highlands.png`, `05b-highlands-zoom.png`), daylight forest survey descent (`06-forest-survey.png`), canopy-level asset close-up (`06b-forest-close.png`), higher forest view (`07-forest-higher.png`), bird glide (`07b-bird-glide.png`), flap/climb (`07c-bird-flap.png`), banked turn (`07d-bird-bank.png`), close-up asset portrait (`07e-bird-close.png`) and mobile layout (`08-mobile.png`). It asserts nothing itself; screenshots are inspected manually and the script prints any collected page errors.
 
-## 5. Acceptance matrix v2
+## 5. Acceptance matrix v2 + bird flight
 
 Items marked **[auto]** are covered by the automated playthrough/unit tests; those marked **[manual]** need human/hardware verification. `P1/P2` refer to `docs/09-KNOWN-ISSUES.md`.
 
@@ -231,6 +261,21 @@ Items marked **[auto]** are covered by the automated playthrough/unit tests; tho
 | U05 [manual] | Trigger WebGL context loss | Toast instructs save/refresh; no false automatic recovery claim |
 | U06 [manual] | Background tab then return | No jump/stuck input; selection/trees resume |
 
+### F. Bird flight (v0.5.0)
+
+| ID | Action | Required result / evidence |
+|---|---|---|
+| B01 [auto] | Click **Bird** from God/Explore | Mode `Bird`, active button, panel hidden, flight HUD/help shown, procedural bird visible at 170 m safe AGL, 26 m/s, chase camera framed |
+| B02 [auto] | Hold Space+W | Thrust from flap > 4 N, positive climb rate and real altitude gain; HUD speed/vario/wing mode update; no stall |
+| B03 [auto] | Hold W without Space | Speed bleeds, wing loses lift, stall flag/banner appears; S+Space dive recovers and clears stall (unit + manual/QA where time allows) |
+| B04 [auto] | Hold D then release | Bank approaches 60°, heading turns, slight sink; auto-levels within seconds of release |
+| B05 [auto] | Hold S+Shift | Tuck power → 1, lift collapses, vertical speed < −8 m/s, speed increases, flight path < −15°; drag lower than untucked dive (unit) |
+| B06 [auto] | Dive into ocean/terrain | Contact at ≤ 1.3 m AGL with impact recorded, Splash/Crash/Touchdown toast, 1.35 s freeze, auto-relaunch > 100 m AGL at ~26 m/s; R manual relaunch |
+| B07 [auto/manual] | Esc / God view / Explore from Bird | Panel/buttons/input restored; world record unchanged; returning to God/Explore places camera at bird location with sane altitude |
+| B08 [auto] | 390×780 Bird mode | HUD below header, bird pad above status, no overlaps, full wingspan visible (aspect-fit camera), touch Flap drives `flapPower` |
+| B09 [manual] | Named GPU hardware dense-forest flight | Real frame times, tree streaming, camera/rim feel and stall banner readability; no hardware claims from SwiftShader |
+| B10 [manual] | Drag steering, wheel zoom, +/−, blur/tab hide, typing focus | Mouse steering springs back on release, camera distance clamps 2.6–12 m, held keys clear on blur/hide, inputs never trigger flight |
+
 ## 6. Performance measurement
 
 The HUD FPS now uses the real unclamped interval (capped at 2 s per frame) but remains smoothed and informational. For performance evidence use browser traces/timers on **named hardware** (not SwiftShader): record startup, Generate bake time/freeze, orbit steady frame time, selection churn/cache size, worker counts, tree request latency, paint commit/pending→swap time, memory/VRAM trends, and real frame-time percentiles over fixed seeded routes and stroke counts.
@@ -243,13 +288,13 @@ planetDebug.getWorld();// clone of canonical v2 world
 planetDebug.sample([0,0,1]); // authoritative field sample (gen2 includes water)
 ```
 
-`stats()` does not expose GPU timings, queue lengths beyond pending, memory, or collision readiness. Node tests print a few timing/payload lines (grid generation, serialized bytes, indexed stroke sampling) but assert only generous bounds. Do not convert SwiftShader screenshots' HUD fps into a hardware claim.
+`stats()` now also includes `bird` telemetry (visible/active, position, speed/kmh, AGL, vario, heading, bank, AoA, flight path/commanded path, lift/drag/thrust, load factor, stalled/grounded/crashed, impact speed, contact count, flap/tuck/brake, crashPending, cameraFov) and `treesVisible`; it does not expose GPU timings, queue lengths beyond pending, memory, or collision readiness. Node tests print a few timing/payload lines (grid generation, serialized bytes, indexed stroke sampling) but assert only generous bounds. Do not convert SwiftShader screenshots' HUD fps into a hardware claim.
 
 ## 7. Acceptance gates
 
 - **Gate A — Reproducible current prototype (v2):** source + pinned dependency launch; unit tests and example checks pass; headless browser smoke/playthrough pass (generator controls, save/reload, legacy migration, import/export, recovery, mobile, no console errors, no blank frames). Status: met in software-WebGL automation; named-hardware manual baseline still open.
 - **Gate B — Stable terrain foundation:** paint commits retain coherent surface (met); traversal collision/clearance contract (open); face/pole/LOD traversal without blocking defects (partially addressed; LP-10/LP-11 open); hardware frame timings/memory bounded (open); repeated edit/reload preserves geography and tree identity (unit tests pass).
-- **Gate C — Safe creature expansion:** bird avatar using canonical geography, landing waits for valid destination/collision, walking animal grounded with tested collision, save/reload preserves documented state, generators/v1 compatibility preserved. Not started.
+- **Gate C — Safe creature expansion:** bird avatar using canonical geography, landing waits for valid destination/collision, walking animal grounded with tested collision, save/reload preserves documented state, generators/v1 compatibility preserved. **Partially met:** flying raptor, canonical field AGL/physics/contact and auto-relaunch delivered and tested (50-check playthrough, 14 physics + 5 asset tests); landing/perching, tree/triangle collision, walking animal and optional weather remain open (LP-03/LP-16).
 
 ## 8. Suggested result template
 

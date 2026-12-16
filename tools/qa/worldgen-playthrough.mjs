@@ -380,6 +380,134 @@ await withServer(async (baseUrl) => {
     }));
     check('corrupt save is backed up and app boots a fresh blank world', rec.backup === '{broken json' && rec.world.generated === false && rec.toast.length > 0, rec.toast);
 
+    section('L2. Bird flight (mode, physics controls, water relaunch, input ownership, mobile pad)');
+    await waitReady(page);
+    await waitSettled(page, 'blank ocean settled for bird flight');
+    const blankWorld = JSON.stringify(await page.evaluateJSON(() => window.planetDebug.getWorld()));
+    await page.click('#bird');
+    await page.waitFor(() => window.planetDebug.stats().mode === 'bird', 10000, { label: 'entered bird mode' });
+    await page.waitFor(() => document.getElementById('mode-stat').textContent === 'Bird', 8000, { label: 'bird HUD mode' });
+    const bEnter = await page.evaluateJSON(() => ({
+      bird: window.planetDebug.stats().bird,
+      hudVisible: !document.getElementById('flight-hud').classList.contains('hide'),
+      hudDisplay: getComputedStyle(document.getElementById('flight-hud')).display,
+      panelHidden: getComputedStyle(document.getElementById('panel')).display === 'none',
+      birdActive: document.getElementById('bird').classList.contains('active'),
+      birdPadHidden: document.getElementById('bird-pad').classList.contains('hide')
+    }));
+    check('Bird button enters bird mode with HUD, 3D bird and hidden world panel',
+      bEnter.hudVisible && bEnter.hudDisplay === 'flex' && bEnter.panelHidden && bEnter.birdActive && bEnter.bird.visible && bEnter.bird.altitude > 100 && bEnter.bird.speed > 20,
+      `alt=${bEnter.bird.altitude.toFixed(0)} speed=${bEnter.bird.speed.toFixed(1)}`);
+    await shot('12-bird-entry.png');
+
+    // Flap + climb: Space adds thrust, W+Space climbs with real lift while the bird flaps.
+    const entryAlt = bEnter.bird.altitude, entrySpeed = bEnter.bird.speed;
+    await page.keyDown(' ', 'Space');
+    await page.keyDown('w', 'KeyW');
+    let climb = null, climbBaseAlt = entryAlt;
+    try {
+      await page.waitFor(() => {
+        const b = window.planetDebug.stats().bird;
+        return b.flapPower > 0.85 && b.thrust > 4 && b.verticalSpeed > 1.2;
+      }, 16000, { label: 'flapping climb' });
+      climbBaseAlt = (await page.evaluateJSON(() => window.planetDebug.stats().bird)).altitude;
+      await page.waitFor(`window.planetDebug.stats().bird.altitude > ${(climbBaseAlt + 1.1).toFixed(2)}`, 12000, { label: 'altitude gained' });
+      climb = await page.evaluateJSON(() => ({ b: window.planetDebug.stats().bird, speedText: document.getElementById('flight-speed').textContent, modeText: document.getElementById('flight-mode').textContent, varioText: document.getElementById('flight-vario').textContent }));
+    } catch (err) {
+      climb = await page.evaluateJSON(() => ({ b: window.planetDebug.stats().bird, speedText: '', modeText: '', varioText: '', error: String(err) }));
+    }
+    check('flapping thrust (Space) plus climb (W) produces a real climb',
+      !!climb && !climb.error && climb.b.thrust > 4 && climb.b.flapPower > 0.85 && climb.b.verticalSpeed > 1.2 && climb.b.altitude > climbBaseAlt + 1 && !climb.b.stalled,
+      climb && climb.b ? `thrust=${climb.b.thrust.toFixed(1)}N vario=${climb.b.verticalSpeed.toFixed(1)} alt=${climb.b.altitude.toFixed(1)} (+${(climb.b.altitude - climbBaseAlt).toFixed(1)}m)` : 'timeout');
+    const hudFresh = climb && !climb.error
+      ? Math.abs(parseFloat(climb.speedText) - climb.b.kmh) < 5 && Math.abs(parseFloat(climb.varioText) - climb.b.verticalSpeed) < 0.6 && climb.modeText.length > 0 && /^[+-]?\d+(\.\d+)?$/.test(climb.varioText)
+      : false;
+    check('flight HUD shows live speed, vario and wing mode', !!hudFresh,
+      climb && !climb.error ? `speed=${climb.speedText}km/h (${climb.b.kmh.toFixed(1)}) vario=${climb.varioText} mode=${climb.modeText}` : 'timeout');
+    await shot('12b-bird-flight.png');
+    await page.keyUp('w', 'KeyW');
+    await page.keyUp(' ', 'Space');
+    await page.wait(350);
+
+    // Bank right with D: rolls toward 60° and turns the heading.
+    const h0 = (await page.evaluateJSON(() => window.planetDebug.stats().bird)).headingDeg;
+    await page.keyDown('d', 'KeyD');
+    let bank = null;
+    try {
+      await page.waitFor(() => {
+        const b = window.planetDebug.stats().bird;
+        return b.bankDeg > 35 && b.bankDeg <= 61;
+      }, 8000, { label: 'bank right' });
+      await page.wait(900);
+      bank = await page.evaluateJSON(() => window.planetDebug.stats().bird);
+    } catch (err) { bank = null; }
+    await page.keyUp('d', 'KeyD');
+    const dHeading = bank ? ((bank.headingDeg - h0 + 540) % 360) - 180 : 0;
+    check('banking right rolls the bird and curves its heading (coordinated turn)',
+      !!bank && bank.bankDeg > 35 && bank.bankDeg <= 61 && dHeading > 2,
+      bank ? `bank=${bank.bankDeg.toFixed(0)}° heading+${dHeading.toFixed(1)}°` : 'timeout');
+    await shot('12c-bird-bank.png');
+    await page.wait(500);
+
+    // Tuck dive with S+Shift: speed rises until ocean contact triggers splash + auto relaunch.
+    const preDiveSpeed = (await page.evaluateJSON(() => window.planetDebug.stats().bird)).speed;
+    await page.keyDown('s', 'KeyS');
+    await page.keyDown('Shift', 'ShiftLeft');
+    let tuck = null;
+    try {
+      await page.waitFor(`(() => {
+        const b = window.planetDebug.stats().bird;
+        return b.tuckPower > 0.8 && b.verticalSpeed < -8 && b.speed > ${(preDiveSpeed + 1.5).toFixed(2)} && b.flightPathDeg < -15;
+      })()`, 14000, { label: 'tucked dive' });
+      tuck = await page.evaluateJSON(() => window.planetDebug.stats().bird);
+    } catch (err) { tuck = null; }
+    check('tucking into a dive lowers the wing area, accelerates and descends',
+      !!tuck && tuck.tuckPower > 0.8 && tuck.verticalSpeed < -8 && tuck.speed > preDiveSpeed + 1 && tuck.flightPathDeg < -15,
+      tuck ? `tuck=${tuck.tuckPower.toFixed(2)} speed=${tuck.speed.toFixed(1)} (was ${preDiveSpeed.toFixed(1)}) vario=${tuck.verticalSpeed.toFixed(1)}` : 'timeout');
+    let contact = null;
+    try {
+      await page.waitFor(() => { const b = window.planetDebug.stats().bird; return b.crashPending || b.contactCount > 0; }, 30000, { label: 'ocean contact' });
+      contact = await page.evaluateJSON(() => ({ b: window.planetDebug.stats().bird, toast: document.getElementById('toast').textContent, modeText: document.getElementById('flight-mode').textContent }));
+    } catch (err) { contact = null; }
+    await page.keyUp('s', 'KeyS');
+    await page.keyUp('Shift', 'ShiftLeft');
+    check('diving into the ocean splashes, records the impact and freezes for relaunch',
+      !!contact && contact.b.impactSpeed > 5 && contact.b.contactCount >= 1 && contact.b.crashPending === true && /Splash|Crash|Touchdown/.test(contact.toast) && contact.b.altitude <= 1.3,
+      contact ? `impact=${contact.b.impactSpeed.toFixed(1)}m/s toast="${contact.toast}"` : 'timeout');
+    await shot('12d-bird-splash.png');
+    let relaunched = null;
+    try {
+      await page.waitFor(() => { const b = window.planetDebug.stats().bird; return !b.crashPending && b.altitude > 100 && b.speed > 20 && b.contactCount === 0; }, 14000, { label: 'auto relaunch' });
+      relaunched = await page.evaluateJSON(() => ({ b: window.planetDebug.stats().bird, toast: document.getElementById('toast').textContent }));
+    } catch (err) { relaunched = null; }
+    check('after a crash the bird automatically relaunches in a safe glide and clears the crash flag',
+      !!relaunched && relaunched.b.altitude > 100 && relaunched.b.speed > 20 && relaunched.b.crashed === false && relaunched.b.grounded === false && /Back in the air|safe glide/.test(relaunched.toast),
+      relaunched ? `alt=${relaunched.b.altitude.toFixed(0)}m speed=${relaunched.b.speed.toFixed(1)} toast="${relaunched.toast}"` : 'timeout');
+    await shot('12e-bird-relaunched.png');
+
+    // R relaunch + Esc returns control to God view with panel restored.
+    await page.press('r', 'KeyR');
+    await page.waitFor(() => document.getElementById('toast').textContent.includes('Relaunched'), 5000, { label: 'manual relaunch toast' });
+    check('R relaunches the bird on demand with fresh speed and altitude',
+      Math.abs((await page.evaluateJSON(() => window.planetDebug.stats().bird)).speed - 26) < 0.5, await page.text('#toast'));
+    await page.press('Escape', 'Escape');
+    await page.waitFor(() => window.planetDebug.stats().mode === 'orbit', 8000, { label: 'Escape to God view' });
+    await page.waitFor(() => document.getElementById('mode-stat').textContent === 'God', 6000, { label: 'God HUD label' });
+    const afterFlight = await page.evaluateJSON(() => ({
+      mode: window.planetDebug.stats().mode,
+      world: JSON.stringify(window.planetDebug.getWorld()),
+      modeText: document.getElementById('mode-stat').textContent,
+      panelDisplay: getComputedStyle(document.getElementById('panel')).display,
+      hudHidden: document.getElementById('flight-hud').classList.contains('hide'),
+      birdVisible: window.planetDebug.stats().bird.visible,
+      orbitActive: document.getElementById('orbit').classList.contains('active'),
+      birdActive: document.getElementById('bird').classList.contains('active')
+    }));
+    check('Escape returns to God view, restores panel/buttons and leaves the saved world untouched',
+      afterFlight.mode === 'orbit' && afterFlight.modeText === 'God' && afterFlight.panelDisplay !== 'none' && afterFlight.hudHidden && !afterFlight.birdVisible && afterFlight.orbitActive && !afterFlight.birdActive && afterFlight.world === blankWorld,
+      `panel=${afterFlight.panelDisplay} modeText=${afterFlight.modeText}`);
+    await waitSettled(page, 'post-bird orbit settled');
+
     section('M. Responsive layout');
     await page.viewport(390, 780);
     await page.wait(600);
@@ -393,7 +521,40 @@ await withServer(async (baseUrl) => {
     const collapsed = await page.eval(() => document.getElementById('panel').classList.contains('collapsed'));
     check('mobile Tools toggle collapses the panel', collapsed === true);
     await shot('12-mobile.png');
+    // Enter Bird on the narrow viewport: compact flight HUD and touch pad must not overlap or clip.
+    await page.click('#bird');
+    await page.waitFor(() => window.planetDebug.stats().mode === 'bird', 10000, { label: 'mobile bird mode' });
+    await page.waitFor(() => document.getElementById('mode-stat').textContent === 'Bird', 8000, { label: 'mobile bird hud' });
+    await page.wait(600);
+    const mobileBird = await page.evaluateJSON(() => {
+      const rect = id => { const b = document.getElementById(id).getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
+      const hud = rect('flight-hud'), pad = rect('bird-pad'), status = document.querySelector('.status').getBoundingClientRect(), header = document.querySelector('header').getBoundingClientRect();
+      return { hud, pad, headerBottom: header.bottom, statusTop: status.top, vw: innerWidth, vh: innerHeight, padDisplay: getComputedStyle(document.getElementById('bird-pad')).display, padHidden: document.getElementById('bird-pad').classList.contains('hide') };
+    });
+    check('mobile Bird mode lays out HUD, touch pad and status without overlap',
+      mobileBird.padDisplay !== 'none' && !mobileBird.padHidden && mobileBird.hud.right <= mobileBird.vw + 1 && mobileBird.hud.top >= mobileBird.headerBottom - 1 && mobileBird.pad.bottom <= mobileBird.statusTop - 1 && mobileBird.pad.right <= mobileBird.vw && mobileBird.hud.bottom <= mobileBird.pad.top,
+      `hud=${Math.round(mobileBird.hud.top)}-${Math.round(mobileBird.hud.bottom)} pad=${Math.round(mobileBird.pad.top)}-${Math.round(mobileBird.pad.bottom)} statusTop=${Math.round(mobileBird.statusTop)}`);
+    await shot('13-mobile-bird.png');
+    // Touch Flap button drives the same physics input through pointer events.
+    await page.eval(() => {
+      const b = document.querySelector('#bird-pad button[data-key="Space"]');
+      b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 41, button: 0, pointerType: 'touch' }));
+    });
+    let touchFlap = false;
+    try {
+      await page.waitFor(() => window.planetDebug.stats().bird.flapPower > 0.6, 8000, { label: 'touch flap active' });
+      touchFlap = true;
+    } catch (err) { touchFlap = false; }
+    await page.eval(() => {
+      const b = document.querySelector('#bird-pad button[data-key="Space"]');
+      b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 41, button: 0, pointerType: 'touch' }));
+    });
+    const afterTouch = await page.evaluateJSON(() => ({ code: 'touch', flap: window.planetDebug.stats().bird.flapPower }));
+    check('mobile touch Flap button drives bird thrust (and releases)', touchFlap, `flapPower=${afterTouch.flap.toFixed(2)}`);
+    await page.click('#orbit');
+    await page.waitFor(() => window.planetDebug.stats().mode === 'orbit', 8000, { label: 'mobile orbit restore' });
     await page.viewport(1280, 800);
+    await page.wait(500);
 
     section('Errors');
     const errs = page.errors();
